@@ -1,0 +1,394 @@
+[
+  {
+    "module": "qtbase",
+    "name": "BundledPcre2_Attribution_pcre2-sljit",
+    "versionInfo": "10.48",
+    "downloadLocation": "https://github.com/PCRE2Project/pcre2/releases/download/pcre2-10.48/pcre2-10.48.tar.bz2",
+    "licenseConcluded": "BSD-2-Clause",
+    "copyrightText": "Copyright Zoltan Herczeg"
+  },
+  {
+    "module": "qtbase",
+    "name": "BundledPcre2",
+    "versionInfo": "10.48",
+    "downloadLocation": "https://github.com/PCRE2Project/pcre2/releases/download/pcre2-10.48/pcre2-10.48.tar.bz2",
+    "licenseConcluded": "LicenseRef-BSD-3-Clause-with-PCRE2-Binary-Like-Packages-Exception",
+    "copyrightText": "Copyright (c) 1997-2007 University of Cambridge\nCopyright (c) 2007-2024 Philip Hazel\nCopyright (c) 2010-2024 Zoltan Herczeg"
+  },
+  {
+    "module": "qtbase",
+    "name": "BundledZLIB",
+    "versionInfo": "1.3.2",
+    "downloadLocation": "https://github.com/madler/zlib/releases/download/v1.3.2/zlib-1.3.2.tar.gz",
+    "licenseConcluded": "Zlib",
+    "copyrightText": "(C) 1995-2026 Jean-loup Gailly and Mark Adler"
+  },
+  {
+    "module": "qtbase",
+    "name": "Core_Attribution_unicode-character-database",
+    "versionInfo": "36",
+    "downloadLocation": "https://www.unicode.org/ucd/",
+    "licenseConcluded": "Unicode-3.0",
+    "copyrightText": "Copyright (C) 1991-2025 Unicode, Inc."
+  },
+  {
+    "module": "qtbase",
+    "name": "Core_Attribution_unicode-cldr",
+    "versionInfo": "v48.2",
+    "downloadLocation": "https://cldr.unicode.org/",
+    "licenseConcluded": "Unicode-3.0",
+    "copyrightText": "Copyright (C) 2004-2025 Unicode, Inc."
+  },
+  {
+    "module": "qtbase",
+    "name": "Core_Attribution_tlexpected",
+    "versionInfo": "41d3e1f48d682992a2230b2a715bca38b848b269",
+    "downloadLocation": "https://github.com/TartanLlama/expected/blob/41d3e1f48d682992a2230b2a715bca38b848b269/include/tl/expected.hpp",
+    "licenseConcluded": "CC0-1.0",
+    "copyrightText": "To the extent possible under law, Sy Brand has waived all copyright and related or neighboring rights to the expected library. This work is published from: United Kingdom."
+  },
+  {
+    "module": "qtbase",
+    "name": "Core_Attribution_siphash",
+    "versionInfo": "unknown",
+    "downloadLocation": "https://raw.githubusercontent.com/veorq/SipHash/adcbf09b1684a718f594faa650ffc56bacdb0777/siphash24.c",
+    "licenseConcluded": "CC0-1.0",
+    "copyrightText": "Copyright (C) 2012-2014 Jean-Philippe Aumasson\nCopyright (C) 2012-2014 Daniel J. Bernstein <djb@cr.yp.to>\nCopyright (C) 2016 Intel Corporation"
+  },
+  {
+    "module": "qtbase",
+    "name": "Core_Attribution_blake2",
+    "versionInfo": "ed1974ea83433eba7b2d95c5dcd9ac33cb847913",
+    "downloadLocation": "https://github.com/BLAKE2/BLAKE2/tree/ed1974ea83433eba7b2d95c5dcd9ac33cb847913",
+    "licenseConcluded": "CC0-1.0 OR Apache-2.0",
+    "copyrightText": "Copyright 2012, Samuel Neves <sneves@dei.uc.pt>"
+  },
+  {
+    "module": "qtbase",
+    "name": "Core_Attribution_md4",
+    "versionInfo": "unknown",
+    "downloadLocation": "NOASSERTION",
+    "licenseConcluded": "CC0-1.0",
+    "copyrightText": "Written by Alexander Peslyak - better known as Solar Designer <solar@openwall.com> - in 2001, and placed in the public domain. There's absolutely no warranty."
+  },
+  {
+    "module": "qtbase",
+    "name": "Core_Attribution_md5",
+    "versionInfo": "unknown",
+    "downloadLocation": "NOASSERTION",
+    "licenseConcluded": "CC0-1.0",
+    "copyrightText": "Written by Colin Plumb in 1993, no copyright is claimed. Ian Jackson <ian@chiark.greenend.org.uk>."
+  },
+  {
+    "module": "qtbase",
+    "name": "Core_Attribution_sha1",
+    "versionInfo": "unknown",
+    "downloadLocation": "http://www.dominik-reichl.de/projects/csha1/",
+    "licenseConcluded": "LicenseRef-SHA1-Public-Domain",
+    "copyrightText": "Copyright (C) Dominik Reichl <dominik.reichl@t-online.de>\nCopyright (C) 2016 The Qt Company Ltd"
+  },
+  {
+    "module": "qtbase",
+    "name": "Core_Attribution_sha3_endian",
+    "versionInfo": "1.0.0",
+    "downloadLocation": "NOASSERTION",
+    "licenseConcluded": "BSD-2-Clause",
+    "copyrightText": "Copyright (c) 1998-2013, Brian Gladman, Worcester, UK. All rights reserved."
+  },
+  {
+    "module": "qtbase",
+    "name": "Core_Attribution_sha3_keccak",
+    "versionInfo": "3.2",
+    "downloadLocation": "NOASSERTION",
+    "licenseConcluded": "CC0-1.0",
+    "copyrightText": "Guido Bertoni, Joan Daemen, Michaël Peeters and Gilles Van Assche.\nTo the extent possible under law, the implementers have waived all copyright\nand related or neighboring rights to the source code in this file."
+  },
+  {
+    "module": "qtbase",
+    "name": "Core_Attribution_rfc6234",
+    "versionInfo": "unknown",
+    "downloadLocation": "NOASSERTION",
+    "licenseConcluded": "BSD-3-Clause",
+    "copyrightText": "Copyright (c) 2011 IETF Trust and the persons identified as authors of the code."
+  },
+  {
+    "module": "qtbase",
+    "name": "Core_Attribution_tinycbor",
+    "versionInfo": "7.0",
+    "downloadLocation": "https://github.com/intel/tinycbor/archive/v7.0/tinycbor-7.0.tar.gz",
+    "licenseConcluded": "MIT",
+    "copyrightText": "Copyright (C) 2015-2025 Intel Corporation"
+  },
+  {
+    "module": "qtbase",
+    "name": "Core_Attribution_doubleconversion",
+    "versionInfo": "3.4.0",
+    "downloadLocation": "https://github.com/google/double-conversion/releases/tag/v3.4.0",
+    "licenseConcluded": "BSD-3-Clause",
+    "copyrightText": "Copyright 2006-2012, the V8 project authors"
+  },
+  {
+    "module": "qtbase",
+    "name": "Core_Attribution_easing",
+    "versionInfo": "unknown",
+    "downloadLocation": "http://robertpenner.com/easing/",
+    "licenseConcluded": "BSD-3-Clause",
+    "copyrightText": "Copyright (c) 2001 Robert Penner"
+  },
+  {
+    "module": "qtbase",
+    "name": "Core_Attribution_tika-mimetypes",
+    "versionInfo": "c29724782854bb5a319f4a1940d0828a58ace3f9",
+    "downloadLocation": "https://github.com/apache/tika/blob/c29724782854bb5a319f4a1940d0828a58ace3f9/tika-core/src/main/resources/org/apache/tika/mime/tika-mimetypes.xml",
+    "licenseConcluded": "Apache-2.0",
+    "copyrightText": "Copyright 2026 The Apache Software Foundation"
+  },
+  {
+    "module": "qtbase",
+    "name": "BundledLibpng",
+    "versionInfo": "1.6.58",
+    "downloadLocation": "https://download.sourceforge.net/libpng/libpng-1.6.58.tar.xz",
+    "licenseConcluded": "Libpng AND libpng-2.0",
+    "copyrightText": "Copyright (c) 1995-2026 The PNG Reference Library Authors\nCopyright (c) 2000-2026 Cosmin Truta\nCopyright (c) 1998-2018 Glenn Randers-Pehrson\nCopyright (c) 1996-1997 Andreas Dilger\nCopyright (c) 1995-1996 Guy Eric Schalnat, Group 42, Inc.\nCopyright (c) 2000-2017 Simon-Pierre Cadieux\nCopyright (c) 2000-2017 Eric S. Raymond\nCopyright (c) 2000-2017 Mans Rullgard\nCopyright (c) 2000-2017 Gilles Vollant\nCopyright (c) 2000-2017 James Yu\nCopyright (c) 2000-2017 Mandar Sahastrabuddhe\nCopyright (c) 1998-2000 Tom Lane\nCopyright (c) 1998-2000 Willem van Schaik\nCopyright (c) 1996-1997 John Bowler\nCopyright (c) 1996-1997 Kevin Bracey\nCopyright (c) 1996-1997 Sam Bushell\nCopyright (c) 1996-1997 Magnus Holmgren\nCopyright (c) 1996-1997 Greg Roelofs\nCopyright (c) 1996-1997 Tom Tanner\nCopyright (c) 1995-1996 Dave Martindale\nCopyright (c) 1995-1996 Paul Schmidt\nCopyright (c) 1995-1996 Tim Wegner"
+  },
+  {
+    "module": "qtbase",
+    "name": "BundledLibjpeg16bits",
+    "versionInfo": "3.2.0",
+    "downloadLocation": "https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.2.0/libjpeg-turbo-3.2.0.tar.gz",
+    "licenseConcluded": "IJG AND BSD-3-Clause",
+    "copyrightText": "Copyright (C) 2009-2026 D. R. Commander\nCopyright (C) 1991-1998 Thomas G. Lane\nCopyright (C) 2009 Pierre Ossman for Cendio AB\nCopyright (C) 1999-2006 MIYASAKA Masaru\nCopyright (C) 1999 Ken Murchison\nCopyright (C) 2015-2016, 2018, 2022 Matthieu Darbois\nCopyright (C) 2018 Matthias Räncker\nCopyright (C) 2019-2020 Arm Limited\nCopyright (C) 2022 Felix Hanau\nCopyright (C) 1997-1998 Thomas G. Lane, Todd Newman\nCopyright (C) 2021 Alex Richardson\nCopyright (C) 2015, 2020 Google, Inc.\nCopyright (C) 2013 Linaro Limited\nCopyright (C) 2014 Olle Liljenzin\nCopyright (C) 1991-2020 Thomas G. Lane, Guido Vollbeding\n"
+  },
+  {
+    "module": "qtbase",
+    "name": "BundledLibjpeg12bits",
+    "versionInfo": "3.2.0",
+    "downloadLocation": "https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.2.0/libjpeg-turbo-3.2.0.tar.gz",
+    "licenseConcluded": "IJG AND BSD-3-Clause",
+    "copyrightText": "Copyright (C) 2009-2026 D. R. Commander\nCopyright (C) 1991-1998 Thomas G. Lane\nCopyright (C) 2009 Pierre Ossman for Cendio AB\nCopyright (C) 1999-2006 MIYASAKA Masaru\nCopyright (C) 1999 Ken Murchison\nCopyright (C) 2015-2016, 2018, 2022 Matthieu Darbois\nCopyright (C) 2018 Matthias Räncker\nCopyright (C) 2019-2020 Arm Limited\nCopyright (C) 2022 Felix Hanau\nCopyright (C) 1997-1998 Thomas G. Lane, Todd Newman\nCopyright (C) 2021 Alex Richardson\nCopyright (C) 2015, 2020 Google, Inc.\nCopyright (C) 2013 Linaro Limited\nCopyright (C) 2014 Olle Liljenzin\nCopyright (C) 1991-2020 Thomas G. Lane, Guido Vollbeding\n"
+  },
+  {
+    "module": "qtbase",
+    "name": "BundledLibjpeg",
+    "versionInfo": "3.2.0",
+    "downloadLocation": "https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.2.0/libjpeg-turbo-3.2.0.tar.gz",
+    "licenseConcluded": "IJG AND BSD-3-Clause",
+    "copyrightText": "Copyright (C) 2009-2026 D. R. Commander\nCopyright (C) 1991-1998 Thomas G. Lane\nCopyright (C) 2009 Pierre Ossman for Cendio AB\nCopyright (C) 1999-2006 MIYASAKA Masaru\nCopyright (C) 1999 Ken Murchison\nCopyright (C) 2015-2016, 2018, 2022 Matthieu Darbois\nCopyright (C) 2018 Matthias Räncker\nCopyright (C) 2019-2020 Arm Limited\nCopyright (C) 2022 Felix Hanau\nCopyright (C) 1997-1998 Thomas G. Lane, Todd Newman\nCopyright (C) 2021 Alex Richardson\nCopyright (C) 2015, 2020 Google, Inc.\nCopyright (C) 2013 Linaro Limited\nCopyright (C) 2014 Olle Liljenzin\nCopyright (C) 1991-2020 Thomas G. Lane, Guido Vollbeding\n"
+  },
+  {
+    "module": "qtbase",
+    "name": "BundledFreetype_Attribution_freetype-zlib",
+    "versionInfo": "unknown",
+    "downloadLocation": "http://www.freetype.org",
+    "licenseConcluded": "Zlib",
+    "copyrightText": "Copyright (C) 1995-2024 Jean-loup Gailly and Mark Adler"
+  },
+  {
+    "module": "qtbase",
+    "name": "BundledFreetype_Attribution_freetype-bdf",
+    "versionInfo": "unknown",
+    "downloadLocation": "http://www.freetype.org",
+    "licenseConcluded": "MIT",
+    "copyrightText": "Copyright (c) 2000 Computing Research Labs, New Mexico State University\nCopyright (c) 2001-2014 Francesco Zappa Nardelli"
+  },
+  {
+    "module": "qtbase",
+    "name": "BundledFreetype_Attribution_freetype-pcf",
+    "versionInfo": "unknown",
+    "downloadLocation": "http://www.freetype.org",
+    "licenseConcluded": "MIT AND MIT-open-group",
+    "copyrightText": "Copyright (c) 2001, 2012 David Turner, Robert Wilhelm, and Werner Lemberg\nCopyright (c) 2000-2014 Francesco Zappa Nardelli\nCopyright (c) 1990, 1994, 1998 The Open Group"
+  },
+  {
+    "module": "qtbase",
+    "name": "BundledFreetype",
+    "versionInfo": "2.14.3",
+    "downloadLocation": "https://download.savannah.gnu.org/releases/freetype/freetype-2.14.3.tar.gz",
+    "licenseConcluded": "FTL OR GPL-2.0-only",
+    "copyrightText": "Copyright (c) 2007-2014 Adobe Systems Incorporated\nCopyright (c) 2004-2026 Albert Chin-A-Young\nCopyright (c) 2018-2026 Armin Hasitzka, David Turner, Robert Wilhelm, and Werner Lemberg\nCopyright (c) 2000 Computing Research Labs, New Mexico State University\nCopyright (c) 1996-2026 David Turner, Robert Wilhelm, Dominik Röttsches, and Werner Lemberg\nCopyright (c) 2004-2026 David Turner, Robert Wilhelm, Werner Lemberg and George Williams\nCopyright (c) 2022-2026 David Turner, Robert Wilhelm, Werner Lemberg, and Moazin Khatti\nCopyright (c) 2008-2026 David Turner, Robert Wilhelm, Werner Lemberg, and suzuki toshiya\nCopyright (c) 2003-2026 David Turner, Robert Wilhelm, and Werner Lemberg\nCopyright (c) 2005-2026 David Turner\nCopyright (c) 2007-2026 Derek Clegg and Michael Toftdal\nCopyright (c) 2007 Dmitry Timoshkov for Codeweavers\nCopyright (c) 2001-2015 Francesco Zappa Nardelli\nCopyright (c) 2005, 2007, 2008, 2013 George Williams\nCopyright (c) 2013-2026 Google, Inc. Google Author(s) Behdad Esfahbod and Stuart Gill\nCopyright (c) 2013-2022 Google, Inc.\nCopyright (c) 2003 Huw D M Davies for Codeweavers\nCopyright (c) 2010-2026 Joel Klinghed\nCopyright (c) 1996-2026 Just van Rossum, David Turner, Robert Wilhelm, and Werner Lemberg\nCopyright (c) 2003-2026 Masatake YAMATO and Redhat K.K.\nCopyright (c) 2004-2026 Masatake YAMATO, Redhat K.K, David Turner, Robert Wilhelm, and Werner Lemberg\nCopyright (c) 2019-2026 Nikhil Ramakrishnan, David Turner, Robert Wilhelm, and Werner Lemberg\nCopyright (c) 2009-2026 Oran Agra and Mickey Gabel\nCopyright (c) 2007-2026 Rahul Bhalerao <rahul.bhalerao@redhat.com>\nCopyright (c) 2002-2026 Roberto Alameda\nCopyright (c) 2015-2026 Werner Lemberg\nCopyright (c) 2004-2026 suzuki toshiya, Masatake YAMATO, Red Hat K.K., David Turner, Robert Wilhelm, and Werner Lemberg\nCopyright (c) 2019 nyorain\nCopyright (c) 2022-2026 David Turner, Robert Wilhelm, Werner Lemberg, George Williams, and Dominik Röttsches\nCopyright (C) 2009, 2023  Red Hat, Inc."
+  },
+  {
+    "module": "qtbase",
+    "name": "BundledHarfbuzz",
+    "versionInfo": "14.5.0",
+    "downloadLocation": "https://github.com/harfbuzz/harfbuzz/releases/tag/14.5.0",
+    "licenseConcluded": "MIT",
+    "copyrightText": "Copyright © 2010-2022  Google, Inc.\nCopyright © 2015-2020  Ebrahim Byagowi\nCopyright © 2019,2020  Facebook, Inc.\nCopyright © 2012,2015  Mozilla Foundation\nCopyright © 2011  Codethink Limited\nCopyright © 2008,2010  Nokia Corporation and/or its subsidiary(-ies)\nCopyright © 2009  Keith Stribley\nCopyright © 2011  Martin Hosken and SIL International\nCopyright © 2007  Chris Wilson\nCopyright © 2005,2006,2020,2021,2022,2023  Behdad Esfahbod\nCopyright © 2004,2007,2008,2009,2010,2013,2021,2022,2023  Red Hat, Inc.\nCopyright © 1998-2005  David Turner and Werner Lemberg\nCopyright © 2016  Igalia S.L.\nCopyright © 2022  Matthias Clasen\nCopyright © 2018,2021  Khaled Hosny\nCopyright © 2018,2019,2020  Adobe, Inc\nCopyright © 2013-2015  Alexei Podtelezhnikov"
+  },
+  {
+    "module": "qtbase",
+    "name": "Network_Attribution_zlib",
+    "versionInfo": "1.3.2",
+    "downloadLocation": "https://github.com/madler/zlib/releases/download/v1.3.2/zlib-1.3.2.tar.gz",
+    "licenseConcluded": "Zlib",
+    "copyrightText": "(C) 1995-2026 Jean-loup Gailly and Mark Adler"
+  },
+  {
+    "module": "qtbase",
+    "name": "Network_Attribution_psl-data",
+    "versionInfo": "2026-05-14_08-35-31_UTC",
+    "downloadLocation": "https://publicsuffix.org/list/public_suffix_list.dat",
+    "licenseConcluded": "MPL-2.0",
+    "copyrightText": "The list was originally provided by Jo Hermans <jo.hermans@gmail.com>.\nIt is now maintained on github (https://github.com/publicsuffix/list)."
+  },
+  {
+    "module": "qtbase",
+    "name": "Network_Attribution_libpsl",
+    "versionInfo": "664f3dc85259ec65e30248a61fa1c45b7b0e4c3f",
+    "downloadLocation": "https://github.com/rockdaboot/libpsl",
+    "licenseConcluded": "BSD-3-Clause",
+    "copyrightText": "Copyright 2014-2016 The Chromium Authors. All rights reserved."
+  },
+  {
+    "module": "qtbase",
+    "name": "Gui_Attribution_rhi-miniengine-d3d12-mipmap",
+    "versionInfo": "0aa79bad78992da0b6a8279ddb9002c1753cb849",
+    "downloadLocation": "https://github.com/microsoft/DirectX-Graphics-Samples",
+    "licenseConcluded": "MIT",
+    "copyrightText": "Copyright (c) 2015 Microsoft"
+  },
+  {
+    "module": "qtbase",
+    "name": "Gui_Attribution_opengl-headers",
+    "versionInfo": "Revision 27684",
+    "downloadLocation": "https://www.khronos.org/",
+    "licenseConcluded": "MIT",
+    "copyrightText": "Copyright (c) 2013-2014 The Khronos Group Inc."
+  },
+  {
+    "module": "qtbase",
+    "name": "Gui_Attribution_opengl-es2-headers",
+    "versionInfo": "Revision 27673",
+    "downloadLocation": "https://www.khronos.org/",
+    "licenseConcluded": "MIT",
+    "copyrightText": "Copyright (c) 2013-2014 The Khronos Group Inc."
+  },
+  {
+    "module": "qtbase",
+    "name": "Gui_Attribution_grayraster",
+    "versionInfo": "unknown",
+    "downloadLocation": "http://www.freetype.org",
+    "licenseConcluded": "FTL OR GPL-2.0-only",
+    "copyrightText": "Copyright 2000-2016 by David Turner, Robert Wilhelm, and Werner Lemberg."
+  },
+  {
+    "module": "qtbase",
+    "name": "Gui_Attribution_smooth-scaling-algorithm",
+    "versionInfo": "unknown",
+    "downloadLocation": "NOASSERTION",
+    "licenseConcluded": "BSD-2-Clause AND Imlib2",
+    "copyrightText": "Copyright (C) 2004, 2005 Daniel M. Duley.\n(C) Carsten Haitzler and various contributors.\n(C) Willem Monsuwe <willem@stack.nl>"
+  },
+  {
+    "module": "qtbase",
+    "name": "Gui_Attribution_xserverhelper",
+    "versionInfo": "unknown",
+    "downloadLocation": "https://www.x.org/",
+    "licenseConcluded": "X11 AND HPND",
+    "copyrightText": "Copyright (c) 1987, 1988 X Consortium\nCopyright 1987, 1988 by Digital Equipment Corporation, Maynard, Massachusetts."
+  },
+  {
+    "module": "qtbase",
+    "name": "Gui_Attribution_aglfn",
+    "versionInfo": "1.7",
+    "downloadLocation": "https://github.com/adobe-type-tools/agl-aglfn",
+    "licenseConcluded": "BSD-3-Clause",
+    "copyrightText": "Copyright 2002, 2003, 2005, 2006, 2008, 2010, 2015 Adobe Systems"
+  },
+  {
+    "module": "qtbase",
+    "name": "Gui_Attribution_xsvg",
+    "versionInfo": "unknown",
+    "downloadLocation": "NOASSERTION",
+    "licenseConcluded": "HPND-sell-variant",
+    "copyrightText": "Copyright 2002 USC/Information Sciences Institute"
+  },
+  {
+    "module": "qtbase",
+    "name": "Gui_Attribution_vulkanmemoryallocator",
+    "versionInfo": "3.3.0",
+    "downloadLocation": "https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator",
+    "licenseConcluded": "MIT",
+    "copyrightText": "Copyright (c) 2017-2025 Advanced Micro Devices, Inc. All rights reserved."
+  },
+  {
+    "module": "qtbase",
+    "name": "Gui_Attribution_emoji-segmenter",
+    "versionInfo": "0.4.0",
+    "downloadLocation": "https://github.com/google/emoji-segmenter/releases/tag/0.4.0",
+    "licenseConcluded": "Apache-2.0",
+    "copyrightText": "Copyright 2019 Google LLC"
+  },
+  {
+    "module": "qtbase",
+    "name": "Gui_Attribution_webgradients",
+    "versionInfo": "unknown",
+    "downloadLocation": "https://webgradients.com/",
+    "licenseConcluded": "MIT",
+    "copyrightText": "Copyright (c) 2017 itmeo"
+  },
+  {
+    "module": "qtbase",
+    "name": "Gui_Attribution_icc-srgb-color-profile",
+    "versionInfo": "unknown",
+    "downloadLocation": "http://www.color.org/",
+    "licenseConcluded": "LicenseRef-ICC-License",
+    "copyrightText": "Copyright International Color Consortium, 2015"
+  },
+  {
+    "module": "qtbase",
+    "name": "Gui_Attribution_d3d12memoryallocator",
+    "versionInfo": "v3.1.0",
+    "downloadLocation": "https://github.com/GPUOpen-LibrariesAndSDKs/D3D12MemoryAllocator",
+    "licenseConcluded": "MIT",
+    "copyrightText": "Copyright (c) 2019-2026 Advanced Micro Devices, Inc. All rights reserved."
+  },
+  {
+    "module": "qtbase",
+    "name": "Gui_Attribution_md4c",
+    "versionInfo": "0.5.3",
+    "downloadLocation": "https://github.com/mity/md4c/releases/tag/release-0.5.3",
+    "licenseConcluded": "MIT",
+    "copyrightText": "Copyright © 2016-2024 Martin Mitáš"
+  },
+  {
+    "module": "qtbase",
+    "name": "Gui_Attribution_zlib",
+    "versionInfo": "1.3.2",
+    "downloadLocation": "https://github.com/madler/zlib/releases/download/v1.3.2/zlib-1.3.2.tar.gz",
+    "licenseConcluded": "Zlib",
+    "copyrightText": "(C) 1995-2026 Jean-loup Gailly and Mark Adler"
+  },
+  {
+    "module": "qtbase",
+    "name": "Gui_Attribution_vulkan-xml-spec",
+    "versionInfo": "1.4.308",
+    "downloadLocation": "https://www.khronos.org/",
+    "licenseConcluded": "Apache-2.0 OR MIT",
+    "copyrightText": "Copyright (c) 2015-2025 The Khronos Group Inc."
+  },
+  {
+    "module": "qtbase",
+    "name": "QWindowsIntegrationPlugin_Attribution_wintab",
+    "versionInfo": "unknown",
+    "downloadLocation": "NOASSERTION",
+    "licenseConcluded": "LicenseRef-Lcs-Telegraphics",
+    "copyrightText": "Copyright 1991-1998 by LCS/Telegraphics."
+  },
+  {
+    "module": "qtimageformats",
+    "name": "QTiffPlugin_Attribution_libtiff",
+    "versionInfo": "4.7.2",
+    "downloadLocation": "https://download.osgeo.org/libtiff/tiff-4.7.2.tar.gz",
+    "licenseConcluded": "libtiff",
+    "copyrightText": "Copyright (c) 1988-1997 Sam Leffler\nCopyright (c) 1991-1997 Silicon Graphics, Inc."
+  },
+  {
+    "module": "qtimageformats",
+    "name": "QWebpPlugin_Attribution_libwebp",
+    "versionInfo": "1.6.0",
+    "downloadLocation": "https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.6.0.tar.gz",
+    "licenseConcluded": "BSD-3-Clause",
+    "copyrightText": "Copyright (c) 2010, Google Inc. All rights reserved."
+  }
+]

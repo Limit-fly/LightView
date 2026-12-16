@@ -1,0 +1,750 @@
+#pragma once
+#include <QtTest/QTest>
+using namespace ui;
+#define REQUIRE(x) do {if(!(x))qFatal("FAILED line %d: %s",__LINE__,#x);}while(0)
+static void snapshot(QWidget &w,QString s) {
+    REQUIRE(w.grab().save(s+".png"));
+}
+static void checkViewerEdges(Viewer &v){
+    const QRect available=v.screen()->availableGeometry();
+    QRect base(QPoint(),QSize(464,252));
+    base.moveCenter(available.center());
+    v.setGeometry(base);v.reset();
+    auto drag=[&](QPoint local,QPoint distance){
+        auto global=v.mapToGlobal(local);
+        auto send=[&](QEvent::Type type,QPoint where){
+            QMouseEvent e(type,v.mapFromGlobal(where),where,type==QEvent::MouseMove?Qt::NoButton:Qt::LeftButton,
+                          type==QEvent::MouseButtonRelease?Qt::NoButton:Qt::LeftButton,Qt::NoModifier);
+            QApplication::sendEvent(&v,&e);
+        };
+        send(QEvent::MouseButtonPress,global);
+        REQUIRE(v.resizeEdges&&!v.dragging&&!v.panning);
+        send(QEvent::MouseMove,global+distance/2);
+        send(QEvent::MouseMove,global+distance);
+        send(QEvent::MouseButtonRelease,global+distance);
+        REQUIRE(!v.resizeEdges&&v.customFrame);
+        const auto drawn=v.imageBounds().size();
+        REQUIRE(qAbs(drawn.width()/drawn.height()-v.picture.width()/double(v.picture.height()))<1e-7);
+    };
+    for(bool magnified:{false,true}){
+        for(QPoint delta:{QPoint(-28,0),QPoint(28,0),QPoint(0,-24),QPoint(0,24),
+                          QPoint(-28,-24),QPoint(28,-24),QPoint(-28,24),QPoint(28,24)}){
+            v.setGeometry(base);v.reset();
+            if(magnified)v.setZoom(v.fit()*2.2,v.rect().center());
+            const auto original=v.imageBounds().translated(v.pos());
+            auto point=[&]{
+                return QPoint(delta.x()==0?v.width()/2:delta.x()<0?2:v.width()-3,
+                              delta.y()==0?v.height()/2:delta.y()<0?2:v.height()-3);
+            };
+            v.syncHover(point());
+            if(!delta.x())REQUIRE(v.cursor().shape()==Qt::SizeVerCursor);
+            if(!delta.y())REQUIRE(v.cursor().shape()==Qt::SizeHorCursor);
+            drag(point(),delta);
+            REQUIRE(v.geometry()==base.adjusted(qMin(0,delta.x()),qMin(0,delta.y()),qMax(0,delta.x()),qMax(0,delta.y())));
+            if(magnified)REQUIRE(v.imageBounds().translated(v.pos())==original);
+            else REQUIRE(qAbs(v.zoom-v.fit())<1e-7&&v.pan.isNull());
+            drag(point(),-delta);REQUIRE(v.geometry()==base);
+        }
+    }
+    v.reset();drag({2,2},{2000,2000});
+    REQUIRE(v.size()==QSize(280,156)&&v.geometry().bottomRight()==base.bottomRight());
+    drag({v.width()-2,v.height()-2},{20000,20000});
+    REQUIRE(v.geometry().bottomRight()==available.bottomRight());
+    v.setGeometry(base);v.reset();
+    drag({v.width()-2,v.height()/2},{64,0});
+    const auto expanded=v.geometry();
+    v.step(1);REQUIRE(v.geometry()==expanded&&v.position==1);
+    v.step(-1);REQUIRE(v.geometry()==expanded&&v.position==0);
+    v.syncHover({v.width()-2,v.height()/2});snapshot(v,"edge-drag");
+    v.syncHover({-1,-1});REQUIRE(!v.frameHover&&!v.hotEdges&&!v.grip->isVisible()&&!v.closeBtn->isVisible());
+    REQUIRE(v.cursor().shape()==Qt::ArrowCursor);
+    const auto path=v.filePath;
+    REQUIRE(v.load(path)&&!v.customFrame);
+    qInfo()<<"PASS viewer four sides, four corners, fixed opposite edge, anchored zoom, fit, limits, navigation and hover";
+}
+static void checkEditor(Viewer &v,QTemporaryDir &temp,QApplication &app){
+    REQUIRE(v.grip->isVisible());
+    const QSize original=v.size();
+    const QPoint pt=v.grip->rect().center();
+    QTest::mousePress(v.grip,Qt::LeftButton,Qt::NoModifier,pt);
+    QTest::mouseMove(v.grip,pt-QPoint(125,64));
+    QTest::mouseRelease(v.grip,Qt::LeftButton,Qt::NoModifier,pt);
+    REQUIRE(!v.grip->moving&&v.width()<original.width()&&qAbs(v.zoom-v.fit())<.0001);
+    REQUIRE(qAbs(v.width()*double(v.picture.height())/v.picture.width()-v.height())<1.6);
+    v.syncHover({-1,-1});REQUIRE(!v.grip->isVisible());
+    QContextMenuEvent right(QContextMenuEvent::Mouse,v.rect().center(),v.geometry().center());
+    QApplication::sendEvent(&v,&right);app.processEvents();
+    REQUIRE(v.imageMenu.isVisible()&&v.imageMenu.items.size()==3);snapshot(v.imageMenu,"image-menu");
+    bool openedInfo=false;
+    QTimer::singleShot(70,&v,[&]{
+        auto info=dynamic_cast<ImageInfo*>(QApplication::activeModalWidget());REQUIRE(info&&info->rows.size()==8);
+        REQUIRE(info->scaleText.contains("%")&&info->name==QFileInfo(v.filePath).fileName());
+        openedInfo=true;
+        snapshot(*info,"image-info");info->accept();
+    });
+    QTest::mouseClick(v.imageMenu.items.first(),Qt::LeftButton);
+    QTest::qWait(110);REQUIRE(openedInfo&&!v.inDialog);
+    QTimer::singleShot(90,&v,[]{
+        auto ed=dynamic_cast<Editor*>(QApplication::activeModalWidget());REQUIRE(ed);
+        auto c=ed->canvas;
+        auto r=c->target();auto p=[&](double x,double y){return (r.topLeft()+QPointF(x*r.width(),y*r.height())).toPoint();};
+        ed->tools.button(BoxTool)->click();
+        QTest::mousePress(c,Qt::LeftButton,Qt::NoModifier,p(.079,.498));
+        QTest::mouseRelease(c,Qt::LeftButton,Qt::NoModifier,p(.193,.655));
+        ed->tools.button(NumberMark)->click();
+        QTest::mouseClick(c,Qt::LeftButton,Qt::NoModifier,p(.221,.426));
+        QTest::mouseClick(c,Qt::LeftButton,Qt::NoModifier,p(.465,.426));
+        REQUIRE(c->history[1].text=="1"&&c->history[2].text=="2");
+        ed->tools.button(PointerTool)->click();
+        QTest::mousePress(c,Qt::LeftButton,Qt::NoModifier,p(.215,.449));
+        QTest::mouseRelease(c,Qt::LeftButton,Qt::NoModifier,p(.191,.505));
+        QTest::mousePress(c,Qt::LeftButton,Qt::NoModifier,p(.459,.449));
+        QTest::mouseRelease(c,Qt::LeftButton,Qt::NoModifier,p(.429,.518));
+        REQUIRE(c->used==5);
+        REQUIRE(ed->rect().contains(ed->bar->geometry())&&!ed->imageRect().intersects(ed->bar->geometry()));
+        REQUIRE(ed->bar->width()<=560&&ed->bar->height()<=60);
+        ed->hideHint();
+        auto frame=ed->imageRect().united(ed->bar->geometry()).adjusted(-18,-39,18,8);
+        REQUIRE(ed->grab(frame).save("editor.png"));
+        snapshot(*ed->bar,"strip");
+        ed->paletteKey->click();
+        REQUIRE(ed->panel->isVisible()&&ed->rect().contains(ed->panel->geometry()));
+        REQUIRE(ed->grab(frame.united(ed->panel->geometry())).save("expanded.png"));
+        auto out=c->result();REQUIRE(out.size()==c->original.size()&&out.pixelColor(0,0).alpha()==0);
+        ed->accept();
+    });
+    v.edit();
+    REQUIRE(v.windowOpacity()>.99);
+    QImage src(640,340,QImage::Format_ARGB32);src.fill(Qt::transparent);
+    auto orig=temp.filePath("sample.png");REQUIRE(src.save(orig));
+    Editor e(&v,orig,src);e.show();app.processEvents();
+    auto c=e.canvas;
+    auto loc=[&](int x,int y){return (c->target().topLeft()+(QPointF(x,y)-c->area.topLeft())*c->ratio()).toPoint();};
+    auto draw=[&](Glyph g,QPoint a,QPoint b,Qt::KeyboardModifiers mods=Qt::NoModifier){
+        e.tools.button(g)->click();
+        QTest::mousePress(c,Qt::LeftButton,mods,a);QTest::mouseMove(c,(a+b)/2);QTest::mouseRelease(c,Qt::LeftButton,mods,b);
+    };
+    e.colors.buttons().at(6)->click();e.slider->setValue(6);
+    draw(Pencil,loc(10,20),loc(110,20));
+    REQUIRE(c->used==1&&c->result().pixelColor(55,20)==QColor("#1681ff"));
+    draw(BoxTool,loc(50,60),loc(150,130));
+    draw(Oval,loc(170,60),loc(280,140),Qt::ShiftModifier);
+    auto oval=c->history.last().points;REQUIRE(qAbs((oval[1]-oval[0]).x()-(oval[1]-oval[0]).y())<.01);
+    draw(PointerTool,loc(300,210),loc(330,150));
+    e.tools.button(TypeTool)->click();
+    auto annotate=[&](QString s){
+        QTimer::singleShot(50,c,[s]{
+            auto entry=dynamic_cast<TextEntry*>(QApplication::activeModalWidget());REQUIRE(entry);
+            entry->field->setPlainText(s);snapshot(*entry,"entry");entry->accept();
+        });
+        QTest::mouseClick(c,Qt::LeftButton,Qt::NoModifier,loc(305,80));
+    };
+    annotate("通道 1");annotate("测试通道 2");
+    REQUIRE(c->used==6&&c->history.last().replaces==4);
+    snapshot(e,"tools");
+    draw(Snip,loc(5,5),loc(530,275));
+    REQUIRE(c->used==7&&qAbs(c->area.width()-525)<=2&&qAbs(c->area.height()-270)<=2);
+    REQUIRE(c->result().pixelColor(50,20-c->area.y())==QColor("#1681ff"));
+    auto crop=c->area;
+    e.back->click();REQUIRE(c->area==src.rect());e.forward->click();REQUIRE(c->area==crop);
+    snapshot(e,"snip");
+    REQUIRE(!e.saveTo(orig));REQUIRE(QImage(orig).pixelColor(55,20).alpha()==0);
+    auto out=temp.filePath("edited.png");REQUIRE(e.saveTo(out));
+    REQUIRE(QImage(out).size()==crop.size()&&QImage(out).pixelColor(0,0).alpha()==0);
+    draw(Highlight,loc(28,210),loc(85,210));auto alpha=c->result().pixelColor(45,210-c->area.y()).alpha();
+    REQUIRE(alpha>0&&alpha<200);
+    draw(LineMark,loc(30,240),loc(160,240));
+    draw(SelectMark,loc(80,240),loc(80,230));REQUIRE(c->selected==c->used-1);
+    REQUIRE(qAbs(c->history.last().points.first().y()-230)<1);
+    int n=c->used;e.erase->click();REQUIRE(c->used==n+1&&c->selected==-1);
+    REQUIRE(c->result().pixelColor(70,230-c->area.y()).alpha()==0);
+    c->undo();REQUIRE(c->result().pixelColor(70,230-c->area.y()).alpha()>0);
+    draw(Pixelate,loc(16,10),loc(115,36));
+    REQUIRE(!c->history.last().tiles.isNull()&&c->history.last().tiles.width()<80);
+    REQUIRE(c->result().pixelColor(55,20-c->area.y()).alpha()<255);
+    REQUIRE(c->result().pixelColor(55,20-c->area.y()).alpha()>0);
+    REQUIRE(e.saveTo(out));
+    QPoint handle(21,28),old=e.bar->pos();
+    QTest::mousePress(e.bar,Qt::LeftButton,Qt::NoModifier,handle);
+    QTest::mouseMove(e.bar,handle-QPoint(34,42));QTest::mouseRelease(e.bar,Qt::LeftButton,Qt::NoModifier,handle);
+    REQUIRE(e.bar->pos()!=old&&e.rect().contains(e.bar->geometry()));
+    if(app.platformName()=="offscreen"){
+        e.finish->click();REQUIRE(!e.isVisible()&&QApplication::clipboard()->image().size()==crop.size());
+    }
+    e.reject();REQUIRE(!e.isVisible());
+    REQUIRE(QFile::remove(orig)&&QFile::remove(out));
+    qInfo()<<"PASS resize, context, image info, drawing, text, crop, PNG and original protection";
+}
+// Dedicated local Win32 target for checking mouse hit testing through
+// the actual selection. No user windows receive synthetic input.
+struct WheelFixture{
+    HWND handle=nullptr;
+    QPoint center;
+    int offset=0;
+    QImage pixels;
+    std::function<QImage(int)> render;
+    static LRESULT CALLBACK proc(HWND w,UINT message,WPARAM wp,LPARAM lp){
+        auto self=reinterpret_cast<WheelFixture*>(GetWindowLongPtrW(w,GWLP_USERDATA));
+        if(self&&message==WM_MOUSEWHEEL){
+            self->offset-=GET_WHEEL_DELTA_WPARAM(wp);
+            self->pixels=self->render(self->offset);
+            InvalidateRect(w,nullptr,FALSE);UpdateWindow(w);return 0;
+        }
+        if(self&&message==WM_PAINT){
+            PAINTSTRUCT ps{};auto dc=BeginPaint(w,&ps);RECT bounds{};GetClientRect(w,&bounds);
+            auto &img=self->pixels;
+            BITMAPINFO spec{};auto &b=spec.bmiHeader;b.biSize=sizeof(b);
+            b.biWidth=img.width();b.biHeight=-img.height();b.biPlanes=1;b.biBitCount=32;b.biCompression=BI_RGB;
+            StretchDIBits(dc,0,0,bounds.right,bounds.bottom,0,0,img.width(),img.height(),img.constBits(),
+                          &spec,DIB_RGB_COLORS,SRCCOPY);
+            EndPaint(w,&ps);return 0;
+        }
+        return DefWindowProcW(w,message,wp,lp);
+    }
+    void show(QWidget &editor,QRect area){
+        auto scale=editor.devicePixelRatioF();
+        auto native=reinterpret_cast<HWND>(editor.winId());
+        POINT pt{};ClientToScreen(native,&pt);
+        QRect r(QPoint(pt.x,pt.y)+area.topLeft()*scale,area.size()*scale);
+        center=r.center();
+        WNDCLASSW wc{};wc.lpfnWndProc=&proc;wc.hInstance=GetModuleHandleW(nullptr);
+        wc.lpszClassName=L"LightViewScrollTest";RegisterClassW(&wc);
+        handle=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE,wc.lpszClassName,L"轻览滚动测试页",
+                               WS_POPUP,r.x(),r.y(),r.width(),r.height(),nullptr,nullptr,wc.hInstance,nullptr);
+        REQUIRE(handle);SetWindowLongPtrW(handle,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(this));
+        pixels=render(0);ShowWindow(handle,SW_SHOWNOACTIVATE);UpdateWindow(handle);
+    }
+    void roll(int y){
+        if(handle){
+            const auto target=WindowFromPoint(POINT{center.x(),center.y()});
+            REQUIRE(target==handle);
+            SendMessageW(handle,WM_MOUSEWHEEL,MAKEWPARAM(0,offset-y),MAKELPARAM(center.x(),center.y()));
+            REQUIRE(offset==y);
+        }else{
+            offset=y;pixels=render(y);
+        }
+    }
+    ~WheelFixture(){if(handle)DestroyWindow(handle);}
+};
+static void checkScrolling(QApplication &app,QTemporaryDir &temp){
+    auto s=QGuiApplication::screenAt(QCursor::pos());if(!s)s=app.primaryScreen();
+    const int w=460,h=360,top=48,bottom=27,content=h-top-bottom;
+    QImage document(w,2600,QImage::Format_RGB32);document.fill(Qt::white);
+    {
+        QPainter p(&document);p.setRenderHint(QPainter::Antialiasing);
+        QRandomGenerator rng(12345);
+        for(int i=0;i<32;++i){
+            int y=3+i*81;
+            box(p,{14.,qreal(y),432,74},12,i%2?pale:lilac);
+            auto color=QColor::fromHsl(rng.bounded(360),141,132);
+            box(p,{26.,qreal(y+10),54,54},13,color);
+            label(p,{26,y+10,54,54},QString::number(1+i),19,Qt::white,600,Qt::AlignCenter);
+            label(p,{96,y+6,330,24},QStringList{"图片浏览","保存与分享","标注工具","桌面贴图","滚动截图"}[i%5],14,ink,600);
+            for(int j=0;j<3;++j)
+                box(p,{96.,qreal(y+33+11*j),qreal(90+rng.bounded(230)),6},3,QColor("#b3afcf"));
+        }
+    }
+    auto frame=[&](int offset,int extra=0){
+        QImage f(w,h+extra,QImage::Format_RGB32);
+        f.fill(Qt::white);
+        QPainter painter(&f);
+        painter.drawImage(0,top,document,0,offset,w,content+extra);
+        label(painter,{18,0,423,top},"轻览    /    功能目录",18,purple,600);
+        painter.fillRect(0,h+extra-bottom,w,bottom,ink);
+        label(painter,{16,h+extra-bottom,420,bottom},"LightView     1.7",12,Qt::white,500);
+        return f;
+    };
+    VerticalJoin join(frame(0));
+    REQUIRE(join.append(frame(0))==VerticalJoin::Still);
+    for(int y:{36,126,241,326,395,508,608,715,811,991,1076}){
+        auto state=join.append(frame(y));
+        if(state!=VerticalJoin::Appended||join.result()!=frame(0,y))qInfo()<<"Join mismatch"<<y<<state<<join.height();
+        REQUIRE(state==VerticalJoin::Appended&&join.result()==frame(0,y));
+        REQUIRE(join.append(frame(y))==VerticalJoin::Still);
+    }
+    REQUIRE(join.append(frame(990))!=VerticalJoin::Appended);
+    REQUIRE(join.append(frame(1800))!=VerticalJoin::Appended);
+    REQUIRE(join.result()==frame(0,1076));
+    REQUIRE(join.append(frame(1182))==VerticalJoin::Appended&&join.result()==frame(0,1182));
+    QImage desktop(s->geometry().size(),QImage::Format_RGB32);desktop.fill(QColor("#e9ecf6"));
+    const QPoint origin(48,65);
+    {QPainter p(&desktop);p.drawImage(origin,frame(0));}
+    Editor editor(nullptr,{},desktop,s);
+    editor.setModal(true);editor.setWindowState(Qt::WindowFullScreen);editor.show();
+    editor.raise();editor.activateWindow();QTest::qWait(55);
+    auto c=editor.canvas;
+    QTest::mousePress(c,Qt::LeftButton,Qt::NoModifier,origin);
+    QTest::mouseRelease(c,Qt::LeftButton,Qt::NoModifier,origin+QPoint(w,h));
+    REQUIRE(c->area==QRect(origin,QSize(w,h))&&editor.longBtn->isVisible());
+    snapshot(*editor.bar,"long-toolbar");
+    WheelFixture fixture;
+    fixture.render=[&](int offset){return frame(offset);};
+    fixture.pixels=frame(0);
+    if(app.platformName()=="windows")fixture.show(editor,c->area);
+    auto run=[&](bool scroll){
+        bool invoked=false;
+        QTimer::singleShot(150,&editor,[&]{
+            auto dialog=dynamic_cast<ScrollCapture*>(QApplication::activeModalWidget());
+            REQUIRE(dialog&&dialog->opening==c->area);
+            REQUIRE(!dialog->mask().contains(c->area.center()));
+            dialog->sampleForTest=[&]{return fixture.pixels;};
+            if(scroll){
+                for(int y:{92,193,292,380,481,574,675,731}){
+                    fixture.roll(y);dialog->sample();
+                    REQUIRE(dialog->join.result()==frame(0,y));
+                }
+                QImage example=desktop.copy(0,0,730,540);
+                QPainter p(&example);
+                p.drawImage(origin,fixture.pixels);p.drawPixmap(0,0,dialog->grab(example.rect()));p.end();
+                REQUIRE(example.save("long-overlay.png"));
+            }
+            invoked=true;QTest::keyClick(dialog,Qt::Key_Escape);
+        });
+        QTest::mouseClick(editor.longBtn,Qt::LeftButton);
+        REQUIRE(invoked&&editor.isVisible()&&editor.windowOpacity()>.99);
+    };
+    run(false);REQUIRE(!c->stitched&&c->result()==frame(0));
+    editor.tools.button(BoxTool)->click();
+    QTest::mousePress(c,Qt::LeftButton,Qt::NoModifier,origin+QPoint(15,18));
+    QTest::mouseRelease(c,Qt::LeftButton,Qt::NoModifier,origin+QPoint(240,63));
+    const auto annotated=c->result();
+    run(true);
+    REQUIRE(c->stitched&&editor.bar->isVisible()&&!editor.longBtn->isEnabled());
+    REQUIRE(c->result().copy(0,0,w,100)==annotated.copy(0,0,w,100));
+    c->undo();REQUIRE(c->result()==frame(0,731));
+    REQUIRE(editor.saveTo(temp.filePath("long.png")));
+    REQUIRE(QImage(temp.filePath("long.png")).convertToFormat(QImage::Format_RGB32)==frame(0,731));
+    REQUIRE(editor.grab(editor.imageRect().united(editor.bar->geometry()).adjusted(-7,-43,7,5)).save("long-result.png"));
+    editor.accept();
+    qInfo()<<"PASS long capture: fixed header/footer, overlap, idle frames, reverse, jump, recovery, Esc, marks and PNG";
+}
+static void checkCapture(Viewer &v,QApplication &app,QTemporaryDir &temp){
+    const auto destination=temp.filePath("贴图存档");
+    REQUIRE(QDir().mkpath(destination));
+    QTimer::singleShot(60,&v,[&]{
+        auto s=dynamic_cast<Sheet*>(QApplication::activeModalWidget());
+        REQUIRE(s&&s->folderButton);
+        QTimer::singleShot(130,s,[&]{
+            auto f=dynamic_cast<QFileDialog*>(QApplication::activeModalWidget());
+            REQUIRE(f&&f->fileMode()==QFileDialog::Directory);
+            auto entry=f->findChild<QLineEdit*>("fileNameEdit");REQUIRE(entry);
+            entry->setText(destination);
+            REQUIRE(f->selectedFiles()==QStringList{destination});
+            f->QDialog::done(QDialog::Accepted);
+        });
+        s->folderButton->click();
+        REQUIRE(saveDirectory(&v.prefs)==destination);
+        snapshot(*s,"pin-settings");s->reject();
+    });
+    v.settings();
+    QSettings config(v.prefs.fileName(),QSettings::IniFormat);
+    REQUIRE(saveDirectory(&config)==destination);
+    qInfo()<<"PASS persistent default folder";
+    REQUIRE(v.captureKey.current==QKeySequence("Ctrl+Shift+A"));
+    const bool native=app.platformName()=="windows";
+    if(native){
+        v.captureKey.start();
+        qInfo()<<"Active screen shortcut"<<v.captureKey.description();
+        if(!v.captureKey.ready())REQUIRE(v.captureKey.apply(QKeySequence("Ctrl+Alt+Shift+F8")).isEmpty());
+        if(v.captureKey.temporary)REQUIRE(v.captureKey.current==QKeySequence("Ctrl+Shift+Alt+A")&&!v.prefs.contains("capture/hotkey"));
+        CaptureKey another;
+        REQUIRE(!another.apply(v.captureKey.current).isEmpty());
+        if(v.captureKey.current==QKeySequence("Ctrl+Shift+A")){
+            auto notice=another.start();
+            qInfo()<<"Conflict handling"<<another.description()<<notice;
+            REQUIRE(notice.contains("Ctrl+Shift+Alt+A"));
+            if(another.ready()){
+                REQUIRE(another.temporary&&another.current==QKeySequence("Ctrl+Shift+Alt+A"));
+                CaptureKey third;
+                REQUIRE(!third.start().isEmpty()&&!third.ready());
+            }
+        }
+        REQUIRE(!v.captureKey.apply(QKeySequence("X")).isEmpty()&&v.captureKey.ready());
+        REQUIRE(another.apply(QKeySequence("Ctrl+Shift+Alt+F11")).isEmpty());
+        auto existing=v.captureKey.current;
+        REQUIRE(!v.captureKey.apply(another.current).isEmpty()&&v.captureKey.current==existing&&v.captureKey.ready());
+        Sheet settings(Settings,nullptr);
+        settings.keyButton->detail=v.captureKey.description();snapshot(settings,"hotkey-settings");
+        QTimer::singleShot(50,&v,[]{
+            auto d=dynamic_cast<KeySettings*>(QApplication::activeModalWidget());REQUIRE(d);
+            snapshot(*d,"capture-key");
+            d->input->setKeySequence(QKeySequence("Ctrl+Alt+Shift+F10"));
+            d->applyBtn->click();
+            REQUIRE(d->result()==QDialog::Accepted);
+        });
+        v.editHotkey(settings);
+        REQUIRE(v.captureKey.current==QKeySequence("Ctrl+Alt+Shift+F10"));
+        REQUIRE(QKeySequence(v.prefs.value("capture/hotkey").toString())==v.captureKey.current);
+        REQUIRE(another.apply(existing).isEmpty());
+    }
+    auto screen=QGuiApplication::screenAt(QCursor::pos());if(!screen)screen=app.primaryScreen();
+    v.testDesktop=QImage(screen->geometry().size()*2,QImage::Format_RGB32);
+    v.testDesktop.fill(QColor("#e2e5f1"));
+    {
+        QPainter p(&v.testDesktop);p.setRenderHint(QPainter::Antialiasing);p.scale(2,2);
+        auto center=QRect(QPoint(),screen->geometry().size()).center();
+        p.translate(center-QPoint(314,186));
+        box(p,{0,0,628,372},22,Qt::white);
+        label(p,{32,20,560,40},"轻览   /   屏幕截图",19,ink,600);
+        for(int i=0;i<3;++i){
+            int y=85+88*i;
+            box(p,{32.,qreal(y),564,70},14,pale);
+            label(p,{51,y,114,70},QStringList{"单向箭头","双向箭头","细尾粗头"}[i],15,ink,500);
+        }
+    }
+    QPointer<DesktopPin> pin;
+    QImage pinnedPixels;
+    QRect pinnedBounds;
+    bool passed=false;
+    QTimer::singleShot(280,&v,[&]{
+        auto d=dynamic_cast<Editor*>(QApplication::activeModalWidget());
+        REQUIRE(v.inDialog);REQUIRE(d);REQUIRE(d->canvas->desktop);REQUIRE(d->canvas->picking);REQUIRE(!d->bar->isVisible());
+        auto c=d->canvas;
+        auto drag=[&](QPoint a,QPoint b,Qt::KeyboardModifiers mods=Qt::NoModifier){
+            QTest::mousePress(c,Qt::LeftButton,mods,a);QTest::mouseMove(c,(a+b)/2);
+            QTest::mouseRelease(c,Qt::LeftButton,mods,b);
+        };
+        QPoint a=c->rect().center()-QPoint(314,186),b=a+QPoint(628,372);
+        drag(b,a);
+        REQUIRE(!c->picking&&d->bar->isVisible()&&c->area.size()==QSize(1256,744));
+        const auto start=c->area;
+        REQUIRE(c->result()==v.testDesktop.copy(start));
+        auto center=(a+b)/2;
+        for(QPoint loc:{a,b,QPoint(a.x(),b.y()),QPoint(b.x(),a.y()),QPoint(a.x(),center.y()),QPoint(center.x(),a.y()),QPoint(b.x(),center.y()),QPoint(center.x(),b.y())}){
+            QPoint shift(loc.x()==center.x()?0:loc.x()==a.x()?-9:9,loc.y()==center.y()?0:loc.y()==a.y()?-11:11);
+            drag(loc,loc+shift);
+            REQUIRE(c->area.width()==start.width()+2*qAbs(shift.x())&&c->area.height()==start.height()+2*qAbs(shift.y()));
+            REQUIRE(c->result()==v.testDesktop.copy(c->area));
+            c->undo();REQUIRE(c->area==start);
+        }
+        drag(center,center+QPoint(12,16));REQUIRE(c->area==start.translated(24,32));c->undo();
+        d->tools.button(BoxTool)->click();
+        drag(a+QPoint(302,140),a+QPoint(216,110),Qt::ShiftModifier);
+        auto rect=c->history.last().points.boundingRect();REQUIRE(rect.width()==rect.height()&&rect.width()==60);
+        c->undo();d->tools.button(Oval)->click();
+        drag(a+QPoint(198,163),a+QPoint(318,220),Qt::ShiftModifier);
+        auto ellipse=c->history.last().points.boundingRect();REQUIRE(ellipse.width()==ellipse.height()&&ellipse.width()==114);
+        c->undo();d->tools.button(PointerTool)->click();d->slider->setValue(10);
+        for(int i=0;i<3;++i){
+            d->arrowChoices.button(i)->click();
+            int y=120+i*88;
+            drag(a+QPoint(184,y),a+QPoint(540,y));
+            REQUIRE(c->history.at(i).arrow==ArrowKind(i));
+        }
+        auto out=c->result();
+        REQUIRE(out.pixelColor(640,240)==c->color&&out.pixelColor(640,416)==c->color);
+        REQUIRE(out.pixelColor(400,416-8)==c->color&&out.pixelColor(400,240-8)!=c->color);
+        REQUIRE(out.pixelColor(970,592-6)==c->color&&out.pixelColor(400,592-6)!=c->color);
+        drag(a,a-QPoint(10,10));REQUIRE(c->result().pixelColor(660,260)==c->color);
+        c->undo();REQUIRE(c->result()==out);
+        auto r=d->imageRect().united(d->bar->geometry()).adjusted(-26,-47,26,12);
+        REQUIRE(d->grab(r).save("capture.png"));
+        REQUIRE(d->saveTo(temp.filePath("capture.png")));
+        REQUIRE(QImage(temp.filePath("capture.png")).size()==start.size());
+        d->paletteKey->click();REQUIRE(d->panel->isVisible()&&d->rect().contains(d->panel->geometry()));
+        snapshot(*d->panel,"arrows");
+        d->dismissPanel();
+        pinnedPixels=out;
+        pinnedBounds=QRect(c->mapToGlobal(a),QSize(628,372));
+        QTest::mouseClick(d->pinBtn,Qt::LeftButton);
+        REQUIRE(!d->isVisible()&&d->result()==QDialog::Accepted);
+        for(auto w:app.topLevelWidgets())if(auto p=dynamic_cast<DesktopPin*>(w))pin=p;
+        passed=true;
+    });
+    if(native)v.captureKey.postTestEvent();else QTimer::singleShot(0,&v,[&]{v.startCapture();});
+    QTest::qWait(400);
+    REQUIRE(passed&&!v.inDialog&&(!v.isVisible()||v.isMinimized()));
+    REQUIRE(pin&&pin->isVisible()&&!pin->parentWidget());
+    REQUIRE(pin->windowFlags().testFlag(Qt::WindowStaysOnTopHint));
+    REQUIRE(pin->geometry()==pinnedBounds&&pin->image==pinnedPixels);
+    snapshot(*pin,"pin");
+    auto local=QPoint(119,83),step=QPoint(23,18);
+    QTest::mousePress(pin,Qt::LeftButton,Qt::NoModifier,local);
+    QMouseEvent moveEvent(QEvent::MouseMove,local+step,pin->mapToGlobal(local+step),Qt::NoButton,Qt::LeftButton,Qt::NoModifier);
+    QApplication::sendEvent(pin,&moveEvent);
+    QTest::mouseRelease(pin,Qt::LeftButton,Qt::NoModifier,local);
+    REQUIRE(pin->pos()==pinnedBounds.topLeft()+step);
+    const QPoint fixed=pin->mapToGlobal(local);
+    auto wheel=[&](int dy){
+        QWheelEvent event(pin->mapFromGlobal(fixed),fixed,{},QPoint(0,dy),Qt::NoButton,Qt::NoModifier,Qt::NoScrollPhase,false);
+        QApplication::sendEvent(pin,&event);
+    };
+    wheel(120);
+    REQUIRE(pin->size()==pinnedBounds.size()*1.15);
+    REQUIRE((pin->mapFromGlobal(fixed)-local*1.15).manhattanLength()<=1);
+    const auto bounds=pin->geometry();
+    auto invoke=[&](int index){
+        QContextMenuEvent event(QContextMenuEvent::Mouse,local,pin->mapToGlobal(local));
+        QApplication::sendEvent(pin,&event);
+        REQUIRE(pin->menu.isVisible()&&pin->menu.items.size()==4);
+        if(index==0)snapshot(pin->menu,"pin-menu");
+        QTest::mouseClick(pin->menu.items.at(index),Qt::LeftButton);
+        QTest::qWait(55);
+    };
+    REQUIRE(pin->prefs==&v.prefs&&pin->marks.size()==3);
+    invoke(0);
+    const auto first=pin->savedPath;
+    REQUIRE(QFileInfo(first).absolutePath()==destination);
+    REQUIRE(QImage(first).convertToFormat(pinnedPixels.format())==pinnedPixels);
+    QTimer::singleShot(140,&v,[&]{
+        auto ed=dynamic_cast<Editor*>(QApplication::activeModalWidget());
+        REQUIRE(ed&&ed->editingPin==pin&&ed->canvas->result()==pinnedPixels);
+        REQUIRE(ed->canvas->used==3&&ed->canvas->original.size()==pinnedPixels.size());
+        ed->canvas->selected=1;ed->canvas->removeSelected();
+        REQUIRE(ed->canvas->result()!=pinnedPixels);
+        ed->finish->click();
+    });
+    invoke(2);
+    REQUIRE(pin->geometry()==bounds&&pin->image!=pinnedPixels&&pin->marks.size()==2);
+    REQUIRE(QImage(first).convertToFormat(pinnedPixels.format())==pinnedPixels);
+    invoke(0);
+    REQUIRE(pin->savedPath==first&&QImage(first).convertToFormat(pin->image.format())==pin->image);
+    const auto second=temp.filePath("单独保存.png");
+    QTimer::singleShot(160,&v,[&]{
+        auto f=dynamic_cast<QFileDialog*>(QApplication::activeModalWidget());
+        REQUIRE(f&&f->directory().absolutePath()==destination);
+        auto entry=f->findChild<QLineEdit*>("fileNameEdit");REQUIRE(entry);
+        entry->setText(second);
+        REQUIRE(f->selectedFiles()==QStringList{second});
+        f->QDialog::done(QDialog::Accepted);
+    });
+    invoke(1);
+    REQUIRE(pin->savedPath==second&&QImage(second).convertToFormat(pin->image.format())==pin->image);
+    const auto edited=pin->image;
+    QTimer::singleShot(150,&v,[&]{
+        auto ed=dynamic_cast<Editor*>(QApplication::activeModalWidget());
+        REQUIRE(ed&&ed->canvas->result()==edited);
+        ed->reject();
+    });
+    invoke(2);REQUIRE(pin->image==edited&&pin->geometry()==bounds);
+    QTimer::singleShot(150,&v,[&]{
+        auto f=dynamic_cast<QFileDialog*>(QApplication::activeModalWidget());
+        REQUIRE(f);static_cast<QDialog*>(f)->reject();
+    });
+    invoke(1);REQUIRE(pin->savedPath==second);
+    wheel(-120);
+    REQUIRE(pin->size()==pinnedBounds.size()&&pin->image==edited);
+    QPointer<DesktopPin> other=new DesktopPin(pinnedPixels,pinnedBounds,screen);
+    other->show();
+    invoke(3);
+    QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
+    REQUIRE(!pin&&other->isVisible()&&QFile::exists(first)&&QFile::exists(second));
+    QTest::mouseDClick(other,Qt::LeftButton,Qt::NoModifier,local);
+    QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
+    REQUIRE(!other);
+    qInfo()<<"PASS pin menu, quick save, editable marks, update, save as, cancel, destroy without file deletion";
+    qInfo()<<"PASS pin, independent lifetime, content, position, drag, cursor zoom and double click close";
+    if(app.platformName()=="offscreen"){
+        for(auto tool:{SelectMark,NumberMark,Pencil,TypeTool,PointerTool}){
+            Editor shot(nullptr,{},v.testDesktop,screen);
+            shot.setModal(true);shot.show();app.processEvents();
+            auto c=shot.canvas;
+            QPoint mid=c->rect().center();
+            QTest::mousePress(c,Qt::LeftButton,Qt::NoModifier,mid-QPoint(120,80));
+            QTest::mouseRelease(c,Qt::LeftButton,Qt::NoModifier,mid+QPoint(120,80));
+            REQUIRE(!c->picking);
+            shot.tools.button(PointerTool)->click();
+            QTest::mousePress(c,Qt::LeftButton,Qt::NoModifier,mid-QPoint(60,30));
+            QTest::mouseRelease(c,Qt::LeftButton,Qt::NoModifier,mid+QPoint(60,30));
+            shot.tools.button(tool)->click();
+            const auto expected=c->result();
+            QApplication::clipboard()->clear();
+            QTest::mouseDClick(c,Qt::LeftButton,Qt::NoModifier,mid+QPoint(160,10));
+            REQUIRE(shot.isVisible()&&QApplication::clipboard()->image().isNull());
+            QTest::mouseClick(c,Qt::LeftButton,Qt::NoModifier,mid);
+            QTest::mouseDClick(c,Qt::LeftButton,Qt::NoModifier,mid);
+            REQUIRE(!shot.isVisible()&&shot.result()==QDialog::Accepted);
+            REQUIRE(QApplication::clipboard()->image()==expected);
+        }
+        qInfo()<<"PASS double click selection, clipboard pixels with five tools, outside ignored";
+    }
+    v.testDesktop={};
+    qInfo()<<"PASS screenshot, tray trigger, all eight handles, Shift constraints, three arrow styles, output pixels";
+}
+// The public test suite has no dependency on private sample photos. Keep the
+// large resolutions so that the downsampling and transparency tests still run.
+static QStringList makeFixtures(const QTemporaryDir &temp){
+    const auto dir=temp.filePath("fixtures");
+    REQUIRE(QDir().mkpath(dir));
+    QStringList paths{QCoreApplication::applicationFilePath()};
+    const QList<QSize> sizes{{7584,3752},{1840,2904},{7680,3464}};
+    for(int i=0;i<sizes.size();++i){
+        QImage frame(sizes[i],i==2?QImage::Format_RGB32:QImage::Format_ARGB32_Premultiplied);
+        REQUIRE(!frame.isNull());
+        frame.fill(i==2?Qt::white:Qt::transparent);
+        {
+            QPainter p(&frame);
+            p.setRenderHint(QPainter::Antialiasing);
+            QLinearGradient sky(0,0,frame.width(),frame.height());
+            sky.setColorAt(0,QColor("#292451"));sky.setColorAt(1,QColor("#9988ff"));
+            p.setBrush(sky);p.setPen(Qt::NoPen);
+            p.drawRoundedRect(frame.rect(),120,120);
+            p.setBrush(QColor("#ffe6af"));
+            const int radius=qMin(frame.width(),frame.height())/8;
+            p.drawEllipse(QPoint(frame.width()*3/4,frame.height()/3),radius,radius);
+            for(int k=0;k<3;++k){
+                QPainterPath hill;
+                const int w=frame.width(),h=frame.height();
+                hill.moveTo(0,h*(.47+.17*k));
+                hill.cubicTo(w*.32,h*(.95+.1*k),w*.69,h*(.24+.14*k),w,h*(.65+.11*k));
+                hill.lineTo(w,h);hill.lineTo(0,h);hill.closeSubpath();
+                p.fillPath(hill,QColor("#f5f3ff").lighter(100-14*k));
+            }
+        }
+        auto path=QDir(dir).filePath(QString("example-%1").arg(i)+(i==2?".jpg":".png"));
+        REQUIRE(frame.save(path));paths.append(path);
+    }
+    return paths;
+}
+int runTests(QApplication &app,const QStringList &input){
+    QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+    QTemporaryDir temp;REQUIRE(temp.isValid());
+    const auto args=input.size()==1?makeFixtures(temp):input;
+    REQUIRE(args.size()==4);
+    const auto pref=temp.filePath("pref.ini");
+    QSettings(pref,QSettings::IniFormat).setValue("display/pinned",true);
+    Viewer v(pref);
+    const bool native=app.platformName()=="windows";
+    qInfo()<<"Platform"<<app.platformName()<<"tray available"<<QSystemTrayIcon::isSystemTrayAvailable();
+    v.show();app.processEvents();v.hoverTimer.stop();snapshot(v,"start");
+    REQUIRE(v.openBtn->isVisible()&&v.closeAction()==AskOnClose);
+    REQUIRE(v.load(args.at(1)));app.processEvents();v.hoverTimer.stop();
+    REQUIRE(v.picture.size()==QSize(7584,3752));
+    auto leave=[&]{QEvent ev(QEvent::Leave);QApplication::sendEvent(&v,&ev);};
+    leave();const QRect corner(12,12,qMin(260,v.width()-120),56);
+    const auto pixels=v.grab(corner).toImage();
+    v.syncHover(v.rect().center());REQUIRE(v.closeBtn->isVisible()&&v.minus->isVisible()&&!v.openBtn->isVisible());
+    REQUIRE(v.grab(corner).toImage()==pixels);
+    qInfo()<<"PASS hover leaves original top-left pixels untouched with legacy pinned setting";
+    snapshot(v,"hover");
+    checkEditor(v,temp,app);
+    v.activateWindow();v.setFocus();QTest::qWait(80);
+    REQUIRE(v.load(args.at(1)));app.processEvents();
+    leave();REQUIRE(!v.closeBtn->isVisible()&&!v.minus->isVisible());
+    snapshot(v,"clean");
+    REQUIRE(!v.prevBtn->isVisible()&&!v.nextBtn->isVisible());
+    auto hover=[&]{v.syncHover(v.rect().center());};
+    QImage sample(640,340,QImage::Format_RGB32);
+    sample.fill(QColor("#f1f3ff"));
+    REQUIRE(sample.save(temp.filePath("图1.PNG")));
+    REQUIRE(v.load(temp.filePath("图1.PNG")));hover();
+    REQUIRE(!v.prevBtn->isEnabled()&&!v.nextBtn->isEnabled());
+    REQUIRE(sample.save(temp.filePath("图10.png")));
+    REQUIRE(sample.save(temp.filePath("图2.jpg")));
+    auto awaitCount=[&](int target){
+        for(int i=0;i<40&&v.neighbors.size()!=target;++i)QTest::qWait(50);
+        REQUIRE(v.neighbors.size()==target);
+    };
+    awaitCount(3);
+    checkViewerEdges(v);
+    REQUIRE(v.position==0&&!v.prevBtn->isEnabled()&&v.nextBtn->isEnabled());
+    v.step(-1);REQUIRE(v.position==0);
+    hover();snapshot(v,"first");
+    QTest::mouseClick(v.nextBtn,Qt::LeftButton);
+    REQUIRE(v.position==1&&v.filePath.endsWith("图2.jpg")&&v.prevBtn->isEnabled()&&v.nextBtn->isEnabled());
+    hover();QTest::mouseClick(v.nextBtn,Qt::LeftButton);
+    REQUIRE(v.position==2&&v.filePath.endsWith("图10.png")&&!v.nextBtn->isEnabled());
+    QTest::keyClick(&v,Qt::Key_Right);REQUIRE(v.position==2);
+    hover();QTest::mouseClick(v.prevBtn,Qt::LeftButton);
+    REQUIRE(v.position==1);
+    REQUIRE(QFile::remove(temp.filePath("图10.png")));awaitCount(2);
+    REQUIRE(!v.nextBtn->isEnabled());
+    QTest::keyClick(&v,Qt::Key_Left);REQUIRE(v.position==0);
+    qInfo()<<"PASS navigation and watcher";
+    {
+        FormatDialog f(&v,temp.filePath("association.ini"));
+        qInfo()<<"Types"<<association::types();
+        bool confirmed=false,opened=false;
+        f.query=[&](QString ext){return confirmed&&ext=="jpg";};
+        f.launch=[&]{opened=true;return true;};
+        f.show();app.processEvents();
+        REQUIRE(f.selected().isEmpty()&&!f.applyButton->isEnabled());
+        QTest::mouseClick(f.selectButton,Qt::LeftButton);REQUIRE(f.allChecked());
+        QTest::mouseClick(f.selectButton,Qt::LeftButton);REQUIRE(f.selected().isEmpty());
+        for(auto item:f.options)if(item->text()=="jpg"||item->text()=="png")QTest::mouseClick(item,Qt::LeftButton);
+        REQUIRE(f.selected().size()==2);snapshot(f,"formats");
+        QTest::mouseClick(f.applyButton,Qt::LeftButton);
+        REQUIRE(association::registered(f.registry)==f.selected()&&opened&&!f.failure);
+        REQUIRE(f.registry.value("Classes/LightView.Image.png/shell/open/command/.").toString().endsWith("\"%1\""));
+        for(auto key:f.registry.allKeys())REQUIRE(!key.contains("UserChoice")&&!key.contains("jpeg"));
+        confirmed=true;f.refresh();snapshot(f,"confirmed");
+        REQUIRE(f.options.first()->active&&!f.options.first()->isEnabled());
+        for(auto item:f.options)if(item->text()=="png")QTest::mouseClick(item,Qt::LeftButton);
+        opened=false;QTest::mouseClick(f.applyButton,Qt::LeftButton);
+        REQUIRE(association::registered(f.registry)==QStringList{"jpg"}&&!opened);
+        f.reject();
+    }
+    qInfo()<<"PASS association selection and registration (isolated)";
+    REQUIRE(v.load(args.at(1)));app.processEvents();v.hoverTimer.stop();
+    auto choose=[&](Page kind,QString target,QString name,bool remember=false){
+        QTimer::singleShot(60,&v,[=]{
+            Sheet *dialog=dynamic_cast<Sheet*>(QApplication::activeModalWidget());REQUIRE(dialog&&dialog->page==kind);
+            if(kind==Confirm){
+                REQUIRE(dialog->remember&&!dialog->remember->isChecked());
+                if(remember)QTest::mouseClick(dialog->remember,Qt::LeftButton);
+                REQUIRE(dialog->remember->isChecked()==remember);
+            }
+            snapshot(*dialog,name);
+            for(auto b:dialog->findChildren<QAbstractButton*>())if(b->text()==target){QTest::mouseClick(b,Qt::LeftButton);return;}
+            qFatal("Missing dialog action");
+        });
+    };
+    auto changeClose=[&](CloseAction from,CloseAction to){
+        QTimer::singleShot(50,&v,[=]{
+            auto d=dynamic_cast<Sheet*>(QApplication::activeModalWidget());
+            REQUIRE(d&&d->page==Settings&&d->closeOptions.checkedId()==from);
+            QTest::mouseClick(d->closeOptions.button(to),Qt::LeftButton);
+            REQUIRE(d->isVisible()&&d->closeOptions.checkedId()==to);
+            snapshot(*d,"settings-"+QString::number(to));d->reject();
+        });
+        v.settings();REQUIRE(v.closeAction()==to);
+    };
+    changeClose(AskOnClose,ExitApp);changeClose(ExitApp,ToTray);changeClose(ToTray,AskOnClose);
+    choose(Settings,"关闭","settings");v.settings();leave();
+    choose(About,"知道了","about");v.sheet(About);
+    v.menu.popup(v.geometry().center());app.processEvents();snapshot(v.menu,"tray");REQUIRE(v.menu.items.size()==3);v.menu.hide();
+    REQUIRE(v.load(args.at(2)));app.processEvents();REQUIRE(v.picture.size()==QSize(1840,2904));
+    v.syncHover(v.rect().center());snapshot(v,"portrait");
+    QTimer::singleShot(90,&v,[]{
+        auto ed=dynamic_cast<Editor*>(QApplication::activeModalWidget());REQUIRE(ed);
+        REQUIRE(ed->rect().contains(ed->bar->geometry())&&!ed->imageRect().intersects(ed->bar->geometry()));
+        ed->paletteKey->click();
+        REQUIRE(ed->rect().contains(ed->panel->geometry()));
+        auto frame=ed->imageRect().united(ed->bar->geometry()).united(ed->panel->geometry());
+        REQUIRE(ed->grab(frame.adjusted(-8,-38,8,3)).save("editor-portrait.png"));
+        ed->accept();
+    });
+    v.edit();
+    v.setZoom(1,v.rect().center());REQUIRE(v.zoom==1);v.reset();
+    REQUIRE(v.load(args.at(3)));REQUIRE(v.picture.size()==QSize(7680,3464));
+    choose(Error,"知道了","error");REQUIRE(!v.load(temp.filePath("missing")));
+    v.syncHover(v.rect().center());QTest::mouseClick(v.minus,Qt::LeftButton);app.processEvents();REQUIRE(v.isMinimized());
+    v.restore();app.processEvents();v.syncHover(v.rect().center());
+    choose(Confirm,"关闭","cancel",true);QTest::mouseClick(v.closeBtn,Qt::LeftButton);
+    REQUIRE(v.isVisible()&&v.closeAction()==AskOnClose);
+    choose(Confirm,"隐藏到托盘","confirm");v.close();app.processEvents();
+    REQUIRE(v.closeAction()==AskOnClose);
+    v.restore();app.processEvents();
+    choose(Confirm,"隐藏到托盘","remember",true);v.close();app.processEvents();
+    REQUIRE(v.closeAction()==ToTray);
+    REQUIRE(QSettings(pref,QSettings::IniFormat).value("window/closeAction").toString()=="tray");
+    v.restore();app.processEvents();v.close();app.processEvents();
+    if(QSystemTrayIcon::isSystemTrayAvailable()) REQUIRE(!v.isVisible()&&v.tray.isVisible());
+    else REQUIRE(v.isMinimized());
+    checkCapture(v,app,temp);
+    checkScrolling(app,temp);
+    changeClose(ToTray,AskOnClose);REQUIRE(!v.isVisible()||v.isMinimized());
+    v.tray.activated(QSystemTrayIcon::Trigger);app.processEvents();REQUIRE(v.isVisible()&&!v.isMinimized());
+    choose(Confirm,"关闭","ask-again");v.close();REQUIRE(v.isVisible());
+    v.tray.activated(QSystemTrayIcon::Context);app.processEvents();REQUIRE(v.menu.isVisible());
+    QTest::mouseClick(v.menu.items.at(2),Qt::LeftButton);app.processEvents();REQUIRE(v.leaving&&!v.tray.isVisible());
+    Viewer second(temp.filePath("other.ini"));second.show();app.processEvents();
+    choose(Confirm,"退出软件","quit",true);second.close();REQUIRE(second.leaving&&!second.isVisible()&&!second.tray.isVisible());
+    Viewer reopened(temp.filePath("other.ini"));REQUIRE(reopened.closeAction()==ExitApp);
+    reopened.show();app.processEvents();reopened.close();
+    REQUIRE(reopened.leaving&&!reopened.isVisible()&&!reopened.tray.isVisible());
+    qInfo()<<"PASS cancel, unchecked, remembered tray, reset to ask, remembered exit after reopen";
+    if(native)qInfo()<<"Native smoke checks passed";
+    qInfo()<<"PASS";return 0;
+}
+

@@ -1,0 +1,85 @@
+# 从源码构建轻览
+
+[返回项目首页](../README.md) · [使用手册](使用说明.txt) · [第三方组件](../THIRD_PARTY.md)
+
+## 环境
+
+本版本在 Windows x64 上使用 Qt 6.12.0、MinGW-w64 GCC 13.1.0 和 C++17 构建。Qt 模块包括 Widgets、Network 和测试专用的 Test。部署时还需要 Qt SVG、图片格式插件和 Windows 平台插件。
+
+项目使用 Windows API 实现全局热键、文件关联和屏幕采集。下列步骤针对 Windows 桌面版。Qt Creator 用户可打开 `LightView.pro`，选择匹配的 MinGW 64 位套件和 Release 构建。
+
+## 命令行构建
+
+打开配置好 Qt 和 MinGW 的 PowerShell，确认 `qmake --version`、`mingw32-make --version`、`g++ --version` 均能运行。以下命令从仓库根目录执行。
+
+```powershell
+New-Item -ItemType Directory -Force build | Out-Null
+Push-Location build
+qmake ../LightView.pro
+mingw32-make -j4
+Pop-Location
+.\build\release\LightView.exe
+```
+
+若已有轻览在托盘运行，请先退出旧进程，以免命令唤回旧窗口。
+
+## 运行测试
+
+```powershell
+New-Item -ItemType Directory -Force checks | Out-Null
+Push-Location checks
+qmake ../LightView.pro CONFIG+=checks
+mingw32-make -j4
+.\release\ViewerChecks.exe
+Pop-Location
+```
+
+不需要另行下载测试图片。测试在临时目录中生成带透明通道的横图、竖图和大尺寸 JPEG。界面快照写入运行测试的目录。Windows 测试会短暂显示窗口并注册、释放测试热键。请在空闲的桌面会话中运行。成功时进程退出码为 0，并输出 `PASS`。
+
+如需验证复制结果，可在同一个 Qt 开发环境中使用独立剪贴板运行离屏测试。请确保 Qt 安装中包含 offscreen 平台插件。
+
+```powershell
+$previous = $env:QT_QPA_PLATFORM
+Push-Location checks
+try {
+    $env:QT_QPA_PLATFORM = "offscreen"
+    .\release\ViewerChecks.exe
+} finally {
+    $env:QT_QPA_PLATFORM = $previous
+    Pop-Location
+}
+```
+
+测试使用临时 INI 文件模拟文件关联。滚动截图使用测试程序绘制的页面，核对固定页眉、页脚、回滚、跳页、拼接后的像素和 PNG 输出。它不读取用户的实际桌面，也无法覆盖所有应用的滚动行为。测试文件对话框使用 Qt 控件，发布版使用系统对话框。
+
+## 源码导读
+
+| 文件 | 职责 |
+| --- | --- |
+| [main.cpp](../main.cpp) | 应用入口、单实例和本地进程间通信 |
+| [viewer.h](../viewer.h) | 加载图片、同目录浏览、窗口边缘调整、缩放、托盘和配置 |
+| [design.h](../design.h) | 图标、圆角控件、菜单、设置与关闭弹窗 |
+| [imageinfo.h](../imageinfo.h) | 图片详情和等比缩放手柄 |
+| [editor.h](../editor.h) | 选区、悬浮工具条、编辑历史、复制和导出 |
+| [marks.h](../marks.h) | 标注数据、绘制与命中检测 |
+| [pin.h](../pin.h) | 置顶贴图、再次编辑、缩放及文件保存 |
+| [scrollshot.h](../scrollshot.h) | 滚动区域采集、行特征匹配、拼接和预览 |
+| [capturekey.h](../capturekey.h) | 全局快捷键、按键冲突处理和设置 |
+| [associations.h](../associations.h) | 文件类型注册与默认应用设置 |
+| [tests.h](../tests.h) | 界面交互、文件读写、图像像素和回归测试 |
+
+## 制作免安装包
+
+在仓库根目录执行以下命令，使用全新的输出目录。部署工具应与构建所用的 Qt 套件匹配。
+
+```powershell
+New-Item -ItemType Directory portable | Out-Null
+Copy-Item build/release/LightView.exe portable/
+windeployqt --release --no-translations --no-opengl-sw --no-system-d3d-compiler --exclude-plugins qpdf,qdirect2d,qminimal,qoffscreen,qnetworklistmanager,qschannelbackend,qopensslbackend,qcertonlybackend portable/LightView.exe
+Copy-Item qt.conf,LICENSE,THIRD_PARTY.md,docs/使用说明.txt portable/
+Copy-Item licenses portable/ -Recurse
+Compress-Archive -Path portable/* -DestinationPath LightView-win64.zip
+Get-FileHash LightView-win64.zip -Algorithm SHA256
+```
+
+发布前用解压后的目录测试打开图片、截图和托盘操作。更换 Qt 或编译器版本时，同步核对 [组件来源和许可文件](../THIRD_PARTY.md)。不要将本地配置、个人图片、测试输出或构建目录提交到仓库。

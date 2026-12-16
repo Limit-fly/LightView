@@ -1,0 +1,28 @@
+# Qt Creator / qmake
+*.pro.user*
+*.pro.shared
+.qtcreator/
+.qmake.stash
+.qmake.cache
+Makefile*
+/build*/
+/checks/
+/debug/
+/release/
+/portable*/
+/dist/
+*.o
+*.obj
+*.exe
+*.dll
+*.pdb
+*.zip
+moc_*.cpp
+qrc_*.cpp
+ui_*.h
+# Local settings and editor state
+*.ini
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store

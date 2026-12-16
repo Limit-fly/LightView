@@ -1,0 +1,518 @@
+#pragma once
+#include "design.h"
+#include "associations.h"
+#include "imageinfo.h"
+#include "editor.h"
+#include "capturekey.h"
+
+namespace ui {
+inline QStringList formats(){
+    static QStringList types=[]{
+        QStringList out;
+        for(const auto &fmt:QImageReader::supportedImageFormats()) if(fmt!="pdf")out<<("*."+QString::fromLatin1(fmt));
+        out.removeDuplicates();out.sort();return out;
+    }();
+    return types;
+}
+class Viewer:public QWidget {
+public:
+    QSettings prefs;
+    CaptureKey captureKey;
+#ifdef LIGHTVIEW_CHECKS
+    QImage testDesktop;
+#endif
+    QSystemTrayIcon tray;
+    TrayMenu menu,imageMenu;
+    ResizeGrip *grip;
+    Button *minus,*closeBtn,*openBtn,*prevBtn,*nextBtn;
+    QFileSystemWatcher folderWatcher;
+    QStringList neighbors;
+    QString folder;
+    int position=-1;
+    QTimer hoverTimer;
+    QString filePath,format;
+    QImage picture,cache;
+    double zoom=1;
+    QPointF pan,originPan;
+    QPoint grabAt,originWin;
+    bool panning=false,dragging=false,leaving=false,inDialog=false;
+    QRect viewport;
+    Qt::Edges resizeEdges,hotEdges;
+    QRect startFrame,resizeLimits;
+    bool customFrame=false,frameHover=false;
+    double startZoom=0;
+    explicit Viewer(QString config):QWidget(nullptr,Qt::Window|Qt::FramelessWindowHint|Qt::WindowMinimizeButtonHint|Qt::NoDropShadowWindowHint),
+        prefs(config,QSettings::IniFormat),tray(qApp->windowIcon()) {
+        setWindowTitle("轻览 LightView");
+        setAttribute(Qt::WA_TranslucentBackground);setMouseTracking(true);setAcceptDrops(true);
+        tray.setToolTip("轻览  ·  LightView");
+        menu.add(Gear,"设置",19,[this]{settings();});
+        menu.add(Info,"关于",61,[this]{sheet(About);});
+        menu.add(Quit,"退出",117,[this]{exitNow();});
+        imageMenu.add(Info,"关于图片",19,[this]{details();});
+        imageMenu.add(Gear,"设置",61,[this]{settings();});
+        imageMenu.add(Pencil,"编辑",117,[this]{edit();});
+        connect(&tray,&QSystemTrayIcon::activated,this,[this](QSystemTrayIcon::ActivationReason reason){
+            if(inDialog){if(auto w=QApplication::activeModalWidget()){w->raise();w->activateWindow();}return;}
+            if(reason==QSystemTrayIcon::Context) menu.popup(QCursor::pos());
+            else if(reason==QSystemTrayIcon::Trigger||reason==QSystemTrayIcon::DoubleClick)restore();
+        });
+        if(QSystemTrayIcon::isSystemTrayAvailable())tray.show();
+        closeBtn=button(this,Close,"关闭",OnImage,{},[this]{close();});
+        minus=button(this,Minus,"最小化",OnImage,{},[this]{showMinimized();});
+        openBtn=button(this,Folder,"打开图片",Filled,{},[this]{choose();});
+        prevBtn=button(this,Prev,"上一张",OnImage,{},[this]{step(-1);});
+        nextBtn=button(this,Next,"下一张",OnImage,{},[this]{step(1);});
+        grip=new ResizeGrip(this);
+        grip->resizeImage=[this](QSize wanted,bool done){
+            if(picture.isNull())return;
+            customFrame=false;
+            const auto avail=screen()->availableGeometry();
+            const auto maxSize=QSize(avail.right()+1-x(),avail.bottom()+1-y()).expandedTo({280,156});
+            const auto sz=QSizeF(picture.size());
+            const double factor=(wanted.width()*sz.width()+wanted.height()*sz.height())/
+                (sz.width()*sz.width()+sz.height()*sz.height());
+            double low=qMax(280./sz.width(),156./sz.height());
+            double high=qMin(maxSize.width()/sz.width(),maxSize.height()/sz.height());
+            auto target=(sz*qBound(qMin(low,high),factor,high)).toSize().expandedTo({280,156});
+            resize(target);
+            zoom=fit();pan={};refresh(!done);
+        };
+        connect(&folderWatcher,&QFileSystemWatcher::directoryChanged,this,[this]{scanFolder();});
+        resize(510,358);syncLayout();
+        connect(&hoverTimer,&QTimer::timeout,this,[this]{
+            const auto pt=QCursor::pos();
+            syncHover((isActiveWindow()||underMouse())?mapFromGlobal(pt):QPoint(-1,-1));
+        });
+        hoverTimer.setInterval(85);
+        shortcuts();
+        captureKey.triggered=[this]{startCapture();};
+        captureKey.current=QKeySequence::fromString(prefs.value("capture/hotkey","Ctrl+Shift+A").toString(),QKeySequence::PortableText);
+        if(captureKey.current.isEmpty())captureKey.current=QKeySequence("Ctrl+Shift+A");
+#ifndef LIGHTVIEW_CHECKS
+        const QString problem=captureKey.start();
+        updateTrayTip();
+        if(!problem.isEmpty()){
+            QTimer::singleShot(550,this,[this,problem]{
+                if(tray.isVisible())tray.showMessage("轻览 · 快捷键冲突",problem,QSystemTrayIcon::Warning,7000);
+                else settings();
+            });
+        }
+#endif
+    }
+    void updateTrayTip(){
+        tray.setToolTip("轻览  ·  截图  "+captureKey.description());
+    }
+    void startCapture(){
+        if(inDialog||leaving||QApplication::activeModalWidget())return;
+        QScopedValueRollback<bool> guard(inDialog,true);
+        menu.hide();imageMenu.hide();
+        QScreen *monitor=QGuiApplication::screenAt(QCursor::pos());
+        if(!monitor)monitor=QGuiApplication::primaryScreen();
+        if(!monitor)return;
+#ifdef LIGHTVIEW_CHECKS
+        QImage frame=testDesktop;
+#else
+        QImage frame=monitor->grabWindow(0).toImage();
+#endif
+        if(frame.isNull()){
+            tray.showMessage("轻览","未能读取当前屏幕，请检查屏幕状态后重试。",QSystemTrayIcon::Warning);
+            return;
+        }
+        frame.setDevicePixelRatio(1);
+        Editor shot(nullptr,{},frame,monitor,&prefs);
+        shot.setWindowState(Qt::WindowFullScreen);
+        QTimer::singleShot(0,&shot,[&shot]{shot.raise();shot.activateWindow();});
+        shot.exec();
+    }
+    void editHotkey(Sheet &d){
+        KeySettings dialog(&d,captureKey);
+        constrain(&dialog,d.geometry().center()-dialog.rect().center(),d.screen());
+        if(dialog.exec()==QDialog::Accepted){
+            prefs.setValue("capture/hotkey",captureKey.current.toString(QKeySequence::PortableText));
+            prefs.sync();updateTrayTip();
+            d.keyButton->detail=captureKey.description();
+            d.keyButton->setProperty("conflict",false);d.keyButton->update();
+        }
+    }
+    void shortcuts(){
+        auto bind=[this](QKeySequence seq,std::function<void()> action){new QShortcut(seq,this,action);};
+        bind(QKeySequence::Open,[this]{choose();});
+        bind(QKeySequence(Qt::Key_Left),[this]{step(-1);});
+        bind(QKeySequence(Qt::Key_Right),[this]{step(1);});
+        bind(QKeySequence(Qt::Key_0),[this]{reset();});
+        bind(QKeySequence(Qt::Key_1),[this]{if(!picture.isNull())setZoom(1.,rect().center());});
+        bind(QKeySequence("Ctrl+,"),[this]{settings();});
+        bind(QKeySequence("Ctrl+E"),[this]{edit();});
+        bind(QKeySequence(Qt::Key_F1),[this]{sheet(About);});
+    }
+    void contextMenuEvent(QContextMenuEvent *e)override{
+        if(!inDialog&&!picture.isNull()){
+            imageMenu.popup(e->reason()==QContextMenuEvent::Keyboard?geometry().center():e->globalPos(),true);
+            e->accept();
+        }
+    }
+    void details(){
+        if(picture.isNull()||inDialog)return;
+        QScopedValueRollback<bool> guard(inDialog,true);
+        ImageInfo d(this,filePath,picture,format,position,neighbors.size(),zoom);
+        constrain(&d,geometry().center()-d.rect().center(),screen());d.exec();
+    }
+    void edit(){
+        if(picture.isNull()||inDialog)return;
+        QScopedValueRollback<bool> guard(inDialog,true);
+        Editor d(this,filePath,picture,nullptr,&prefs);
+        d.move(screen()->availableGeometry().topLeft()+QPoint(4,4));
+        const auto opacity=windowOpacity();
+        setWindowOpacity(0);
+        d.exec();
+        setWindowOpacity(opacity);
+        syncHover(mapFromGlobal(QCursor::pos()));
+    }
+    void showSaveDirectory(Sheet &d){
+        d.folderButton->detail=QDir::toNativeSeparators(saveDirectory(&prefs));
+        d.folderButton->setToolTip(d.folderButton->detail);
+        d.folderButton->update();
+    }
+    void selectSaveDirectory(Sheet &d){
+        QFileDialog picker(&d,"选择默认保存位置",saveDirectory(&prefs));
+        picker.setFileMode(QFileDialog::Directory);
+        picker.setOption(QFileDialog::ShowDirsOnly);
+        if(picker.exec()!=QDialog::Accepted||picker.selectedFiles().isEmpty())return;
+        QFileInfo info(picker.selectedFiles().first());
+        auto warn=[&](QString message){
+            Sheet error(Error,&d,message);error.setWindowTitle("无法设置保存位置");
+            constrain(&error,d.geometry().center()-error.rect().center(),d.screen());error.exec();
+        };
+        if(!info.isDir()||!info.isWritable()){warn("请选择可写入的文件夹。");return;}
+        const auto old=prefs.value("capture/saveDirectory");
+        prefs.setValue("capture/saveDirectory",info.absoluteFilePath());prefs.sync();
+        if(prefs.status()!=QSettings::NoError){
+            if(old.isValid())prefs.setValue("capture/saveDirectory",old);
+            else prefs.remove("capture/saveDirectory");
+            warn("无法写入轻览配置，请检查文件权限。");return;
+        }
+        showSaveDirectory(d);
+    }
+    CloseAction closeAction()const{
+        const QString value=prefs.value("window/closeAction").toString();
+        if(value=="tray")return ToTray;
+        if(value=="exit")return ExitApp;
+        return AskOnClose;
+    }
+    void saveCloseAction(int action){
+        if(action==AskOnClose)prefs.remove("window/closeAction");
+        else if(action==ToTray||action==ExitApp)prefs.setValue("window/closeAction",action==ToTray?"tray":"exit");
+        prefs.sync();
+    }
+    int sheet(Page page,QString msg={}){
+        if(inDialog)return 0;
+        QScopedValueRollback<bool> guard(inDialog,true);
+        const bool here=isVisible()&&!isMinimized();
+        Sheet d(page,here?this:nullptr,msg,closeAction());
+        if(page==Settings)connect(&d.closeOptions,&QButtonGroup::idClicked,&d,[this](int id){saveCloseAction(id);});
+        if(d.folderButton){
+            showSaveDirectory(d);
+            connect(d.folderButton,&QAbstractButton::clicked,&d,[this,&d]{selectSaveDirectory(d);});
+        }
+        if(d.keyButton){
+            d.keyButton->detail=captureKey.description();
+            d.keyButton->setProperty("conflict",!captureKey.ready());
+            connect(d.keyButton,&QAbstractButton::clicked,&d,[this,&d]{editHotkey(d);});
+        }
+        if(d.formatButton)connect(d.formatButton,&QAbstractButton::clicked,&d,[&d]{
+            FormatDialog dialog(&d);
+            constrain(&dialog,d.geometry().center()-dialog.rect().center(),d.screen());
+            dialog.exec();
+        });
+        auto s=here?screen():QGuiApplication::screenAt(QCursor::pos());
+        if(!s)s=QGuiApplication::primaryScreen();
+        QPoint center=here?geometry().center():s->availableGeometry().center();
+        constrain(&d,center-d.rect().center(),s);
+        const int result=d.exec();
+        if(d.remember&&d.remember->isChecked()&&(result==ToTray||result==ExitApp))
+            saveCloseAction(result);
+        return result;
+    }
+    void settings(){sheet(Settings);}
+    void restore(){showNormal();raise();activateWindow();syncHover(mapFromGlobal(QCursor::pos()));}
+    void exitNow(){leaving=true;captureKey.release();tray.hide();menu.hide();hide();QCoreApplication::quit();}
+    void closeEvent(QCloseEvent *event)override{
+        if(leaving||qApp->isSavingSession()){event->accept();return;}
+        event->ignore();
+        if(inDialog)return;
+        int res=closeAction();
+        if(res==AskOnClose)res=sheet(Confirm);
+        if(res==ExitApp){event->accept();exitNow();}
+        else if(res==ToTray){
+            if(QSystemTrayIcon::isSystemTrayAvailable()){tray.show();hide();}
+            else showMinimized();
+        }
+    }
+    void choose(){
+        if(inDialog)return;
+        QString file;
+        {
+            QScopedValueRollback<bool> guard(inDialog,true);
+            file=QFileDialog::getOpenFileName(this,"打开图片",filePath.isEmpty()?QStandardPaths::writableLocation(QStandardPaths::PicturesLocation):QFileInfo(filePath).absolutePath(),
+                        "图片文件 ("+formats().join(" ")+");;所有文件 (*)");
+        }
+        if(!file.isEmpty())load(file);
+    }
+    bool load(const QString &path,bool keepCenter=true,bool stepping=false){
+        QFileInfo fi(path);
+        if(!fi.isFile()){if(!stepping)sheet(Error,"找不到这个文件，请确认文件位置。");return false;}
+        QImageReader reader(fi.absoluteFilePath());
+        reader.setAutoTransform(true);
+        auto fmt=reader.format().toUpper();
+        QImage next=reader.read();
+        if(next.isNull()){
+            if(stepping)return false;
+            sheet(Error,"无法读取“"+QFontMetrics(lvFont(14)).elidedText(fi.fileName(),Qt::ElideMiddle,245)+"”。\n请检查图片格式、大小或文件是否损坏。");return false;
+        }
+        picture=next;picture.setDevicePixelRatio(1.);
+        format=QString::fromLatin1(fmt);filePath=fi.absoluteFilePath();
+        if(stepping)updateArrows();
+        else scanFolder();
+        setWindowTitle(fi.fileName()+"  ·  轻览");
+        resizeEdges={};dragging=panning=false;
+        if(stepping&&customFrame){reset();return true;}
+        customFrame=false;
+        auto s=screen();QRect area=s->availableGeometry();
+        QPoint center=isVisible()&&keepCenter?geometry().center():area.center();
+        QSize maxSize(qRound(area.width()*.84),qRound(area.height()*.84));
+        QSize target=picture.size().scaled(maxSize,Qt::KeepAspectRatio);
+        if(picture.width()<=maxSize.width()&&picture.height()<=maxSize.height()){
+            target=picture.size();
+            if(target.width()<430||target.height()<145){
+                double k=qMin(qMax(430./target.width(),145./target.height()),qMin(double(maxSize.width())/target.width(),double(maxSize.height())/target.height()));
+                target=target*k;
+            }
+        }
+        resize(target.expandedTo(QSize(280,156)));
+        constrain(this,center-rect().center(),s);reset();return true;
+    }
+    void scanFolder(){
+        if(filePath.isEmpty())return;
+        QFileInfo current(filePath);
+        folder=current.absolutePath();
+        if(!folderWatcher.directories().contains(folder)){
+            if(!folderWatcher.directories().isEmpty())folderWatcher.removePaths(folderWatcher.directories());
+            folderWatcher.addPath(folder);
+        }
+        neighbors=current.dir().entryList(formats(),QDir::Files|QDir::Readable,QDir::NoSort);
+        if(!neighbors.contains(current.fileName(),Qt::CaseInsensitive))neighbors<<current.fileName();
+        QCollator coll(QLocale(QLocale::English));
+        coll.setNumericMode(true);coll.setCaseSensitivity(Qt::CaseInsensitive);
+        std::sort(neighbors.begin(),neighbors.end(),[&](const QString &a,const QString &b){
+            int order=coll.compare(a,b);
+            return order==0?a<b:order<0;
+        });
+        updateArrows();
+    }
+    void updateArrows(){
+        position=neighbors.indexOf(QFileInfo(filePath).fileName(),0,Qt::CaseInsensitive);
+        prevBtn->setEnabled(position>0);
+        nextBtn->setEnabled(position>=0&&position+1<neighbors.size());
+        for(auto b:{prevBtn,nextBtn})b->setCursor(b->isEnabled()?Qt::PointingHandCursor:Qt::ArrowCursor);
+    }
+    void step(int dir){
+        if(filePath.isEmpty()||position<0)return;
+        while(position+dir>=0&&position+dir<neighbors.size()){
+            int index=position+dir;
+            if(load(QDir(folder).absoluteFilePath(neighbors.at(index)),true,true))return;
+            neighbors.removeAt(index);
+            updateArrows();
+        }
+    }
+    double fit()const{return qMin(double(width())/picture.width(),double(height())/picture.height());}
+    void reset(){if(!picture.isNull()){zoom=fit();pan={};refresh();}}
+    void setZoom(double value,QPoint where){
+        if(picture.isNull())return;
+        double z=qBound(fit(),value,qMax(8.0,fit()*12));
+        QPointF off=QPointF(where)-QPointF(width()*.5,height()*.5);
+        pan=off-(off-pan)*(z/zoom);zoom=z;refresh();
+    }
+    QRectF imageBounds()const{
+        QSizeF size=QSizeF(picture.size())*zoom;
+        return QRectF(QPointF((width()-size.width())/2,(height()-size.height())/2)+pan,size);
+    }
+    void clampPan(){
+        double dx=qMax(0.,(picture.width()*zoom-width())/2),dy=qMax(0.,(picture.height()*zoom-height())/2);
+        pan={qBound(-dx,pan.x(),dx),qBound(-dy,pan.y(),dy)};
+    }
+    void refresh(bool liveResize=false){
+        if(picture.isNull())return;
+        clampPan();
+        cache=QImage();
+        // Downsample once for crisp thin lines and small labels. At high zoom, paint only the viewport.
+        qreal dpr=devicePixelRatioF();
+        if(!liveResize&&zoom*dpr<.99&&picture.width()*zoom*dpr*picture.height()*zoom*dpr<12000000){
+            QSize scaled=(QSizeF(picture.size())*(zoom*dpr)).toSize().expandedTo({1,1});
+            cache=picture.scaled(scaled,Qt::IgnoreAspectRatio,Qt::SmoothTransformation);
+        }
+        syncLayout();update();
+    }
+    void syncLayout(){
+        const bool empty=picture.isNull();
+        closeBtn->kind=minus->kind=empty?Round:OnImage;
+        viewport=empty||customFrame?rect():imageBounds().toAlignedRect().intersected(rect());
+        openBtn->setVisible(empty);openBtn->setGeometry(width()/2-92,219,184,48);
+        const int d=width()<390?32:38;
+        int y=empty?24:12;
+        int x=width()-(empty?24:12)-d;
+        closeBtn->setGeometry(x,y,d,d);minus->setGeometry(x-d-6,y,d,d);
+        const int side=height()<200?36:46;
+        int top=qMax(74,(height()-side)/2);
+        prevBtn->setGeometry(12,top,side,side);
+        nextBtn->setGeometry(width()-12-side,top,side,side);
+        grip->setGeometry(width()-44,height()-44,36,36);
+        syncHover(mapFromGlobal(QCursor::pos()));
+    }
+    Qt::Edges edgesAt(QPoint pt)const{
+        if(picture.isNull()||!rect().contains(pt)||isMaximized()||isFullScreen())return {};
+        constexpr int reach=8;
+        Qt::Edges edges;
+        if(pt.x()<reach)edges|=Qt::LeftEdge;
+        else if(pt.x()>=width()-reach)edges|=Qt::RightEdge;
+        if(pt.y()<reach)edges|=Qt::TopEdge;
+        else if(pt.y()>=height()-reach)edges|=Qt::BottomEdge;
+        return edges;
+    }
+    void updateEdges(QPoint pt){
+        const auto edges=resizeEdges?resizeEdges:(dragging||panning||grip->moving?Qt::Edges{}:edgesAt(pt));
+        if(hotEdges==edges)return;
+        hotEdges=edges;
+        const bool horizontal=edges&(Qt::LeftEdge|Qt::RightEdge);
+        const bool vertical=edges&(Qt::TopEdge|Qt::BottomEdge);
+        if(horizontal&&vertical)
+            setCursor(edges.testFlag(Qt::LeftEdge)==edges.testFlag(Qt::TopEdge)?Qt::SizeFDiagCursor:Qt::SizeBDiagCursor);
+        else if(horizontal)setCursor(Qt::SizeHorCursor);
+        else if(vertical)setCursor(Qt::SizeVerCursor);
+        else unsetCursor();
+        update();
+    }
+    void dragEdges(QPoint delta,bool finished){
+        QRect next=startFrame;
+        if(resizeEdges&Qt::LeftEdge)
+            next.setLeft(qBound(resizeLimits.left(),startFrame.left()+delta.x(),startFrame.right()-279));
+        if(resizeEdges&Qt::RightEdge)
+            next.setRight(qBound(startFrame.left()+279,startFrame.right()+delta.x(),resizeLimits.right()));
+        if(resizeEdges&Qt::TopEdge)
+            next.setTop(qBound(resizeLimits.top(),startFrame.top()+delta.y(),startFrame.bottom()-155));
+        if(resizeEdges&Qt::BottomEdge)
+            next.setBottom(qBound(startFrame.top()+155,startFrame.bottom()+delta.y(),resizeLimits.bottom()));
+        if(next==geometry()&&!finished)return;
+        if(next!=startFrame)customFrame=true;
+        setGeometry(next);
+        // Keep the same image pixels under the stationary part of the
+        // window when expanding a zoomed view. In fit mode follow the frame.
+        const double old=zoom;
+        zoom=qMax(fit(),startZoom);
+        pan=startZoom>0?originPan+QRectF(startFrame).center()-QRectF(next).center():QPointF();
+        if(finished)resizeEdges={};
+        if(zoom==old&&!cache.isNull()){
+            clampPan();syncLayout();update();
+        }else refresh(!finished);
+    }
+    void syncHover(QPoint pos){
+        updateEdges(pos);
+        bool empty=picture.isNull();
+        bool hover=resizeEdges||hotEdges||grip->moving||viewport.contains(pos)||(grip->isVisible()&&grip->geometry().contains(pos));
+        for(auto b:{prevBtn,nextBtn,minus,closeBtn})
+            hover|=b->isVisible()&&b->geometry().contains(pos);
+        if(frameHover!=hover){frameHover=hover;update();}
+        prevBtn->setVisible(!empty&&hover);nextBtn->setVisible(!empty&&hover);
+        grip->setVisible(!empty&&hover);
+        closeBtn->setVisible(empty||hover);minus->setVisible(empty||hover);
+    }
+    void enterEvent(QEnterEvent*e)override{syncHover(e->position().toPoint());}
+    void leaveEvent(QEvent*)override{syncHover({-1,-1});}
+    void showEvent(QShowEvent*)override{hoverTimer.start();syncLayout();}
+    void hideEvent(QHideEvent*)override{
+        hoverTimer.stop();dragging=panning=false;resizeEdges={};updateEdges({-1,-1});
+    }
+    void resizeEvent(QResizeEvent*)override{syncLayout();}
+    void wheelEvent(QWheelEvent*e)override{
+        if(!picture.isNull()&&!resizeEdges)setZoom(zoom*std::pow(1.18,e->angleDelta().y()/120.),e->position().toPoint());
+    }
+    void mouseDoubleClickEvent(QMouseEvent*e)override{
+        if(e->button()!=Qt::LeftButton)return;
+        dragging=panning=false;
+        if(edgesAt(e->pos()))return;
+        if(picture.isNull())choose();
+        else if(zoom>fit()+.0001)reset();
+        else setZoom(qMax(1.,fit()*2),e->pos());
+    }
+    void mousePressEvent(QMouseEvent*e)override{
+        if(e->button()!=Qt::LeftButton)return;
+        grabAt=e->globalPosition().toPoint();originWin=pos();originPan=pan;
+        resizeEdges=edgesAt(e->pos());
+        if(resizeEdges){
+            dragging=panning=false;
+            startFrame=geometry();
+            resizeLimits=screen()->availableGeometry().united(startFrame);
+            startZoom=zoom>fit()+.0001?zoom:0;
+            syncHover(e->pos());return;
+        }
+        panning=!picture.isNull()&&zoom>fit()+.0001&&!e->modifiers().testFlag(Qt::ShiftModifier);
+        dragging=!panning;
+    }
+    void mouseMoveEvent(QMouseEvent*e)override{
+        syncHover(e->pos());
+        if(!(e->buttons()&Qt::LeftButton))return;
+        auto delta=e->globalPosition().toPoint()-grabAt;
+        if(resizeEdges){dragEdges(delta,false);return;}
+        if(dragging)move(originWin+delta);
+        if(panning){pan=originPan+delta;clampPan();update();}
+    }
+    void mouseReleaseEvent(QMouseEvent *e)override{
+        if(e->button()!=Qt::LeftButton)return;
+        if(resizeEdges)dragEdges(e->globalPosition().toPoint()-grabAt,true);
+        dragging=panning=false;syncHover(mapFromGlobal(e->globalPosition().toPoint()));
+    }
+    void dragEnterEvent(QDragEnterEvent*e)override{
+        if(e->mimeData()->hasUrls()&&e->mimeData()->urls().first().isLocalFile())e->acceptProposedAction();
+    }
+    void dropEvent(QDropEvent*e)override{
+        auto file=e->mimeData()->urls().value(0).toLocalFile();
+        if(!file.isEmpty()){e->acceptProposedAction();load(file);}
+    }
+    void paintEvent(QPaintEvent*)override{
+        QPainter p(this);
+        if(picture.isNull()){
+            surface(p,rect(),28);
+            qApp->windowIcon().paint(&p,QRect(width()/2-38,46,76,76));
+            label(p,{0,129,width(),41},"轻览",27,ink,700,Qt::AlignCenter);
+            label(p,{0,171,width(),29},"拖入图片，或从电脑中选择",15,muted,400,Qt::AlignCenter);
+            label(p,{0,283,width(),29},"Ctrl + O  打开图片     ·     支持 PNG、JPEG、WebP 等",12,muted,400,Qt::AlignCenter);
+        }else{
+            // A fully transparent pixel is click-through on Windows layered
+            // windows. Keep even the empty margins and PNG edges draggable.
+            p.fillRect(rect(),QColor(0,0,0,1));
+            if(customFrame&&frameHover){
+                p.save();
+                p.setClipRegion(QRegion(rect()).subtracted(QRegion(imageBounds().toAlignedRect())));
+                p.fillRect(rect(),QColor(32,30,51,74));p.restore();
+            }
+            p.setRenderHint(QPainter::SmoothPixmapTransform,true);
+            p.drawImage(imageBounds(),cache.isNull()?picture:cache);
+            if(hotEdges||(customFrame&&frameHover)){
+                p.setPen(QPen(QColor(182,174,243,165),1));
+                p.drawRect(rect().adjusted(0,0,-1,-1));
+            }
+            if(hotEdges){
+                p.setRenderHint(QPainter::Antialiasing);
+                p.setPen(QPen(QColor("#9786ff"),3,Qt::SolidLine,Qt::RoundCap));
+                if(hotEdges&Qt::LeftEdge)p.drawLine(2,2,2,height()-3);
+                if(hotEdges&Qt::RightEdge)p.drawLine(width()-3,2,width()-3,height()-3);
+                if(hotEdges&Qt::TopEdge)p.drawLine(2,2,width()-3,2);
+                if(hotEdges&Qt::BottomEdge)p.drawLine(2,height()-3,width()-3,height()-3);
+            }
+        }
+    }
+};
+}
+
+
+
