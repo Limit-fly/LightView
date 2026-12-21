@@ -771,7 +771,8 @@ static void checkLanguages(Viewer &v,QApplication &app,QTemporaryDir &temp){
             REQUIRE(d->folderButton->detail==before);
             REQUIRE(v.filePath==saved&&v.windowTitle()==QFileInfo(saved).fileName()+(en?"  ·  LightView":"  ·  轻览"));
             REQUIRE(v.menu.items[0]->text()==(en?"Capture screen":"截图"));
-            REQUIRE(v.menu.items[3]->text()==(en?"Quit":"退出"));
+            REQUIRE(v.menu.items[1]->text()==(en?"Download progress":"查看下载进度"));
+            REQUIRE(v.menu.items[4]->text()==(en?"Quit":"退出"));
             REQUIRE(v.imageMenu.items[2]->text()==(en?"Edit":"编辑"));
             REQUIRE(pin.menu.items[0]->text()==(en?"Save":"保存"));
             REQUIRE(v.openBtn->accessibleName()==(en?"Open image":"打开图片"));
@@ -816,7 +817,7 @@ static void checkLanguages(Viewer &v,QApplication &app,QTemporaryDir &temp){
 static void checkStartupUpdates(Viewer &v){
     const QString zh="• 启动时自动检查新版本。\n• 支持稍后提醒或跳过指定版本。\n• 更新后自动恢复设置和桌面贴图。";
     const QString en="• Check for new versions at startup.\n• Remind me later or skip a specific release.\n• Restore settings and pins after updating.";
-    const QString version="1.10.6";
+    const QString version="1.10.7";
     int requests=0;
     QString offered=version;
     bool offline=false;
@@ -865,6 +866,33 @@ static void checkStartupUpdates(Viewer &v){
     UpdateDialog manual(&v,&v.prefs);manual.check();
     REQUIRE(manual.state==UpdateDialog::Available&&manual.skip->isChecked());
     offered="1.11.0";expectOffer(false);
+    QTimer::singleShot(60,&v,[&]{
+        auto sheet=dynamic_cast<Sheet*>(QApplication::activeModalWidget());
+        REQUIRE(sheet&&sheet->startupUpdates->isChecked());
+        QTimer::singleShot(60,sheet,[&]{
+            auto &d=v.updateTask;
+            REQUIRE(d.state==UpdateDialog::Available&&d.manualOnly->isVisible()&&!d.manualOnly->isChecked());
+            REQUIRE(d.manualOnly->text()==(english?"Only check for updates manually":"不再提示更新，仅手动检查"));
+            QTest::mouseClick(d.manualOnly,Qt::LeftButton);
+            REQUIRE(!d.skip->isEnabled()&&!v.startupChecksEnabled());
+            REQUIRE(d.secondary->text()==(english?"Close":"关闭"));
+            snapshot(d,english?"manual-only-en":"manual-only-zh");
+            d.secondary->click();
+        });
+        sheet->updateButton->click();
+        REQUIRE(!sheet->startupUpdates->isChecked());sheet->reject();
+    });
+    v.settings();
+    REQUIRE(!QSettings(v.prefs.fileName(),QSettings::IniFormat).value("updates/checkOnStartup",true).toBool());
+    const auto count=requests;
+    offered="3.0.0";launch();QTest::qWait(50);REQUIRE(count==requests&&v.pendingUpdate.version.isEmpty());
+    QTimer::singleShot(60,&v,[&]{
+        auto &d=v.updateTask;
+        REQUIRE(d.state==UpdateDialog::Available&&d.manualOnly->isChecked()&&d.latest.version==offered);
+        d.manualOnly->click();REQUIRE(v.startupChecksEnabled()&&d.skip->isEnabled());d.reject();
+    });
+    v.openUpdate();REQUIRE(requests==count+1);
+    qInfo()<<"PASS manual-only preference persists, suppresses future releases and still allows manual checks";
     v.inDialog=true;launch();QTest::qWait(30);
     REQUIRE(!v.pendingUpdate.version.isEmpty()&&!QApplication::activeModalWidget());
     v.cancelStartupCheck();v.inDialog=false;
@@ -872,9 +900,90 @@ static void checkStartupUpdates(Viewer &v){
     UpdateDialog::simulateRequest=nullptr;
     qInfo()<<"PASS startup check, offline, current, localized notes, remind later, skip version, manual check and deferred prompt";
 }
+static void checkBackgroundDownload(Viewer &v,QTemporaryDir &temp){
+    auto &d=v.updateTask;
+    const auto originalDir=d.destination;
+    const auto installer=d.installRequested;
+    d.destination=temp.filePath("background updates");
+    const QByteArray payload(300000,'a');
+    int installs=0,requests=0;
+    d.installRequested=[&](UpdateDialog &task){
+        REQUIRE(task.state==UpdateDialog::Preparing);
+        ++installs;task.setState(UpdateDialog::Current);task.accept();
+    };
+    UpdateDialog::simulateRequest=[&](UpdateDialog &task,const QUrl &url){
+        ++requests;
+        if(task.state==UpdateDialog::Checking){
+            task.latest={"1.10.7",payload.size(),QCryptographicHash::hash(payload,QCryptographicHash::Sha256),{},{}};
+            task.setState(UpdateDialog::Available);
+        }else{
+            REQUIRE(url==task.latest.archive()&&task.state==UpdateDialog::Downloading);
+            task.receive(payload.left(100000));
+        }
+    };
+    REQUIRE(!v.progressItem->isEnabled());
+    QTimer::singleShot(60,&v,[&]{
+        auto sheet=dynamic_cast<Sheet*>(QApplication::activeModalWidget());
+        REQUIRE(sheet&&sheet->page==Settings);
+        QTimer::singleShot(70,&v,[&]{
+            REQUIRE(QApplication::activeModalWidget()==&d);
+            d.primary->click();
+            REQUIRE(d.state==UpdateDialog::Downloading&&d.primary->isEnabled());
+            REQUIRE(d.primary->text()==(english?"Run in background":"后台下载"));
+            snapshot(d,english?"background-en":"background-zh");
+            d.primary->click();
+        });
+        sheet->updateButton->click();
+        REQUIRE(!sheet->isVisible());
+    });
+    v.settings();
+    REQUIRE(!d.isVisible()&&!v.inDialog&&v.canCapture()&&v.progressItem->isEnabled());
+    REQUIRE(d.statsTimer.isActive()&&d.temp&&d.temp->isOpen()&&requests==2);
+    auto originalLanguage=languageMode;
+    setLanguage(english?Chinese:English);
+    REQUIRE(d.primary->text()==(english?"Run in background":"后台下载"));
+    setLanguage(originalLanguage);
+    const auto before=v.filePath;
+    REQUIRE(v.load(before)&&v.isVisible());
+    d.receive(payload.mid(100000,100000));
+    v.tray.activated(QSystemTrayIcon::Context);
+    REQUIRE(v.menu.isVisible());
+    snapshot(v.menu,english?"progress-menu-en":"progress-menu-zh");
+    QTimer::singleShot(100,&v,[&]{
+        REQUIRE(QApplication::activeModalWidget()==&d&&d.received==200000&&requests==2);
+        d.primary->click();
+    });
+    v.progressItem->click();QTest::qWait(180);
+    REQUIRE(!d.isVisible()&&v.canCapture());
+    v.testDesktop=QImage(v.screen()->size(),QImage::Format_RGB32);v.testDesktop.fill(Qt::white);
+    QTimer::singleShot(100,&v,[&]{
+        auto shot=dynamic_cast<Editor*>(QApplication::activeModalWidget());
+        REQUIRE(shot&&shot->canvas->desktop);
+        d.receive(payload.mid(200000));d.finishFile();QTest::qWait(60);
+        REQUIRE(d.state==UpdateDialog::Ready&&!d.isVisible()&&installs==0);
+        REQUIRE(QApplication::activeModalWidget()==shot);
+        shot->reject();
+    });
+    v.startCapture();
+    QTest::qWait(650);
+    REQUIRE(d.isVisible()&&!d.isModal()&&d.testAttribute(Qt::WA_ShowWithoutActivating));
+    REQUIRE(d.primary->text()==(english?"Install now":"立即安装"));
+    REQUIRE(d.secondary->text()==(english?"Later":"稍后安装"));
+    snapshot(d,english?"ready-en":"ready-zh");
+    d.secondary->click();
+    REQUIRE(!d.isVisible()&&installs==0&&QFileInfo(d.filePath).size()==payload.size());
+    QTimer::singleShot(80,&v,[&]{
+        REQUIRE(QApplication::activeModalWidget()==&d&&d.state==UpdateDialog::Ready);
+        d.primary->click();
+    });
+    v.openUpdate();
+    REQUIRE(installs==1&&requests==2&&!v.inDialog&&!v.progressItem->isEnabled());
+    UpdateDialog::simulateRequest=nullptr;d.installRequested=installer;d.destination=originalDir;
+    qInfo()<<"PASS background download, tray reopen, image viewing, capture deferral, language change, later and explicit install";
+}
 static void checkResume(QTemporaryDir &temp){
     const QByteArray bytes(80000,'x');
-    Release rel{"1.10.6",bytes.size(),QCryptographicHash::hash(bytes,QCryptographicHash::Sha256),{},{}};
+    Release rel{"1.10.7",bytes.size(),QCryptographicHash::hash(bytes,QCryptographicHash::Sha256),{},{}};
     const auto dir=temp.filePath("portable app/updates");
     const auto name="LightView-"+rel.version+"-"+QString::fromLatin1(rel.sha256.toHex())+".part";
     const auto part=dir+"/"+name;
@@ -917,11 +1026,12 @@ static void checkResume(QTemporaryDir &temp){
         REQUIRE(d.secondary->text()==(english?"Pause download":"暂停下载"));
         snapshot(d,english?"retry-en":"retry-zh");
         wait([&]{return d.state!=UpdateDialog::Downloading;});
-        REQUIRE(d.state==UpdateDialog::Preparing&&requests.size()==2);
+        REQUIRE(d.state==UpdateDialog::Ready&&requests.size()==2);
         REQUIRE(!requests.first().contains("range:")&&requests.last().contains("range: bytes=32000-"));
         REQUIRE(QFileInfo(d.filePath).size()==bytes.size());
     }
-    REQUIRE(!QFile::exists(part)&&QDir(dir).entryList(QDir::Files)==QStringList{"user.part"});
+    REQUIRE(QFileInfo(part).size()==bytes.size());
+    REQUIRE(QFile::remove(part)&&QDir(dir).entryList(QDir::Files)==QStringList{"user.part"});
     {
         UpdateDialog d(nullptr);setup(d);
         REQUIRE(d.startFile());d.receive(bytes.left(32000));
@@ -939,7 +1049,7 @@ static void checkResume(QTemporaryDir &temp){
     {
         UpdateDialog d(nullptr);setup(d);
         responses<<full+bytes;
-        d.download();wait([&]{return d.state==UpdateDialog::Preparing;});
+        d.download();wait([&]{return d.state==UpdateDialog::Ready;});
         REQUIRE(requests.last().contains("range: bytes=32000-")&&d.received==bytes.size());
     }
     {
@@ -948,7 +1058,7 @@ static void checkResume(QTemporaryDir &temp){
         responses<<"HTTP/1.1 416 Range Not Satisfiable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"<<full+bytes;
         d.download();wait([&]{return d.retryTimer.isActive();});
         REQUIRE(!d.received);d.retryTimer.start(1);
-        wait([&]{return d.state==UpdateDialog::Preparing;});
+        wait([&]{return d.state==UpdateDialog::Ready;});
         REQUIRE(!requests.last().contains("range:"));
     }
     {
@@ -964,11 +1074,12 @@ static void checkResume(QTemporaryDir &temp){
         wait([&]{return d.state==UpdateDialog::Failed;});
         REQUIRE(!d.active&&d.retryDownload&&QFileInfo(part).size()==32000);
         responses<<tail+bytes.mid(32000);
-        d.primary->click();wait([&]{return d.state==UpdateDialog::Preparing;});
+        d.primary->click();wait([&]{return d.state==UpdateDialog::Ready;});
         REQUIRE(requests.last().contains("range: bytes=32000-")&&responses.isEmpty());
     }
     {
         UpdateDialog d(nullptr);setup(d);
+        d.destination=temp.filePath("speed sample");
         d.latest.size=17827138;d.show();
         REQUIRE(d.startFile());d.receive(QByteArray(6754321,'y'));
         d.samples={{-4000,5454321}};d.refreshStats();
@@ -1004,9 +1115,9 @@ static void checkUpdateDialog(Viewer &viewer,QTemporaryDir &temp){
     REQUIRE(d.state==UpdateDialog::Failed&&!d.temp);shot("mismatch");
     REQUIRE(d.startFile());d.receive(payload+"x");REQUIRE(d.state==UpdateDialog::Failed&&!d.temp);
     REQUIRE(d.startFile());d.receive(payload);d.finishFile();
-    REQUIRE(d.state==UpdateDialog::Preparing&&QFileInfo::exists(d.filePath));
+    REQUIRE(d.state==UpdateDialog::Ready&&QFileInfo::exists(d.filePath));
     REQUIRE(!install::extract(d.filePath,d.latest.sha256,d.latest.version,temp.filePath("invalid")));
-    shot("prepare");d.setState(UpdateDialog::Restarting);shot("restart");
+    d.setState(UpdateDialog::Preparing);shot("prepare");d.setState(UpdateDialog::Restarting);shot("restart");
     const auto archive=d.filePath;d.stop();REQUIRE(!QFileInfo::exists(archive));
     REQUIRE(!install::stageName("../unsafe")&&!install::stageName(".LightView-update-XXXXXX/.."));
     REQUIRE(install::stageName(".LightView-update-a1b2c3"));
@@ -1047,7 +1158,7 @@ static int checkLiveUpdate(QTemporaryDir &temp,const QString &seed){
         previous.receive(bytes.chopped(131072));previous.reject();
     }
     d.primary->click();wait();
-    if(d.state!=UpdateDialog::Preparing)return 2;
+    if(d.state!=UpdateDialog::Ready)return 2;
     if(!install::extract(d.filePath,d.latest.sha256,d.latest.version,temp.filePath("unpacked")))return 5;
     QFile file(d.filePath);
     if(!file.open(QIODevice::ReadOnly)||file.read(2)!="PK")return 3;
@@ -1101,8 +1212,12 @@ static void startFixture(Viewer &viewer,const QStringList &args,bool restarting)
                 while(!file.atEnd())dialog.receive(file.read(256*1024));
                 dialog.finishFile();
             };
-            d.verified=[&](UpdateDialog &dialog){viewer.installUpdate(dialog);};
-            QTimer::singleShot(10,&d,[&]{d.primary->click();if(!viewer.leaving)d.reject();});
+            d.installRequested=[&](UpdateDialog &dialog){viewer.installUpdate(dialog);};
+            QTimer::singleShot(10,&d,[&]{
+                d.primary->click();
+                REQUIRE(d.state==UpdateDialog::Ready&&!viewer.leaving);
+                d.primary->click();if(!viewer.leaving)d.reject();
+            });
             d.exec();
             if(!viewer.leaving){recordFixture(d.detail);QCoreApplication::exit(10);}
         });
@@ -1143,6 +1258,7 @@ int runTests(QApplication &app,const QStringList &input){
     checkStartupUpdates(v);
     checkUpdateDialog(v,temp);
     checkResume(temp);
+    checkBackgroundDownload(v,temp);
     // The standalone transfer windows temporarily own keyboard focus.
     v.raise();v.activateWindow();v.setFocus();QTest::qWait(120);
     auto leave=[&]{QEvent ev(QEvent::Leave);QApplication::sendEvent(&v,&ev);};
@@ -1240,7 +1356,7 @@ int runTests(QApplication &app,const QStringList &input){
     changeClose(AskOnClose,ExitApp);changeClose(ExitApp,ToTray);changeClose(ToTray,AskOnClose);
     choose(Settings,uiText("关闭","Close"),"settings");v.settings();leave();
     choose(About,uiText("知道了","OK"),"about");v.sheet(About);
-    v.menu.popup(v.geometry().center());app.processEvents();snapshot(v.menu,"tray");REQUIRE(v.menu.items.size()==4);v.menu.hide();
+    v.menu.popup(v.geometry().center());app.processEvents();snapshot(v.menu,"tray");REQUIRE(v.menu.items.size()==5);v.menu.hide();
     REQUIRE(v.load(args.at(2)));app.processEvents();REQUIRE(v.picture.size()==QSize(1840,2904));
     v.syncHover(v.rect().center());snapshot(v,"portrait");
     QTimer::singleShot(90,&v,[]{

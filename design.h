@@ -6,7 +6,7 @@ namespace ui {
 const QColor ink("#25243b"), muted("#68677e"), purple("#6252c6"), lilac("#ebe7ff"), pale("#f4f2fc"), paper("#fbfaff"), danger("#b43049");
 enum Glyph { None, Close, Minus, Photo, Folder, Quit, Hide, Info, Gear, Tick, Pin, Prev, Next,
     Grip, Pencil, Snip, BoxTool, Oval, PointerTool, TypeTool, BackStep, ForwardStep, Duplicate, Export,
-    SelectMark, LineMark, Highlight, NumberMark, Pixelate, PaletteDot, RemoveMark, SaveDisk, LongShot };
+    SelectMark, LineMark, Highlight, NumberMark, Pixelate, PaletteDot, RemoveMark, SaveDisk, LongShot, Download };
 inline QFont lvFont(int px,int weight=400) {
     QFont f(english?"Segoe UI":"Microsoft YaHei UI");
     f.setPixelSize(px); f.setWeight(QFont::Weight(weight)); return f;
@@ -26,6 +26,9 @@ inline void lvIcon(QPainter &p,Glyph glyph,QPointF mid,qreal size,QColor c) {
     auto line=[&](qreal a,qreal b,qreal x,qreal y){p.drawLine(QPointF(a,b),QPointF(x,y));};
     auto circle=[&](qreal x,qreal y,qreal r){p.drawEllipse(QPointF(x,y),r,r);};
     switch(glyph) {
+    case Download:
+        line(12,3,12,15);line(7,10,12,15);line(12,15,17,10);
+        line(4,16,4,20);line(4,20,20,20);line(20,20,20,16);break;
     case LongShot:
         p.drawRoundedRect(QRectF(4,2,16,20),3,3);
         line(12,6,12,17);line(8,13,12,17);line(16,13,12,17);break;
@@ -144,6 +147,7 @@ public:
             return;
         }
         if(kind==Menu) {
+            if(!isEnabled())p.setOpacity(.4);
             const bool destructive=mark==Quit||mark==RemoveMark;
             if(destructive){fg=danger;bg=h?QColor("#ffeaee"):QColor(Qt::transparent);}
             box(p,r,12,bg);
@@ -327,6 +331,7 @@ public:
     bool hitButton(const QPoint &pos)const override{return rect().contains(pos);}
     void paintEvent(QPaintEvent*)override{
         QPainter p(this);p.setRenderHint(QPainter::Antialiasing);
+        if(!isEnabled())p.setOpacity(.45);
         const bool hot=underMouse()||(hasFocus()&&testAttribute(Qt::WA_KeyboardFocusChange));
         if(hot)box(p,rect(),11,pale);
         box(p,{8.5,9.5,18,18},5,isChecked()?purple:paper,isChecked()||hot?purple:QColor("#9a96b0"));
@@ -408,11 +413,11 @@ public:
 class TrayMenu:public QWidget {
 public:
     QVector<Button*> items;
-    explicit TrayMenu(int rows=3):QWidget(nullptr,Qt::Popup|Qt::FramelessWindowHint|Qt::NoDropShadowWindowHint){
-        setAttribute(Qt::WA_TranslucentBackground);setFixedSize(202,50+42*rows);
+    explicit TrayMenu(int rows=3,int menuWidth=202):QWidget(nullptr,Qt::Popup|Qt::FramelessWindowHint|Qt::NoDropShadowWindowHint){
+        setAttribute(Qt::WA_TranslucentBackground);setFixedSize(menuWidth,50+42*rows);
     }
     void add(Glyph icon,Caption name,int y,std::function<void()> act){
-        items<<button(this,icon,name,Menu,{17,y,168,42},[this,act]{hide();QTimer::singleShot(0,this,act);});
+        items<<button(this,icon,name,Menu,{17,y,width()-34,42},[this,act]{hide();QTimer::singleShot(0,this,act);});
     }
     void popup(QPoint pt,bool imageMenu=false){
         auto s=QGuiApplication::screenAt(pt);if(!s)s=QGuiApplication::primaryScreen();
@@ -423,8 +428,12 @@ public:
         if(e->key()==Qt::Key_Escape)hide();
         else if(!items.isEmpty()&&(e->key()==Qt::Key_Down||e->key()==Qt::Key_Up)){
             const int n=items.size();
-            int next=e->key()==Qt::Key_Down?i+1:(i<0?n-1:i-1);
-            items[(next+n)%n]->setFocus(Qt::TabFocusReason);
+            const int step=e->key()==Qt::Key_Down?1:-1;
+            if(i<0&&step<0)i=0;
+            for(int k=0;k<n;++k){
+                i=(i+step+n)%n;
+                if(items[i]->isEnabled()){items[i]->setFocus(Qt::TabFocusReason);break;}
+            }
         }
         else if((e->key()==Qt::Key_Return||e->key()==Qt::Key_Enter)&&i>=0)items[i]->click();
         else QWidget::keyPressEvent(e);
@@ -432,7 +441,7 @@ public:
     void mousePressEvent(QMouseEvent *e)override{if(!rect().contains(e->pos()))hide();}
     void paintEvent(QPaintEvent*)override{
         QPainter p(this);surface(p,rect(),20);
-        p.setPen(QColor("#e1dfee"));p.drawLine(31,height()-67,171,height()-67);
+        p.setPen(QColor("#e1dfee"));p.drawLine(31,height()-67,width()-31,height()-67);
     }
 };
 }

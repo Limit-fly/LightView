@@ -95,7 +95,7 @@ try {
 
 ```powershell
 ./tests/upgrade.ps1 -Portable ./portable -Checks ./checks/staging/ViewerChecks.exe
-./checks/staging/ViewerChecks.exe --unpack-test ./LightView-win64.zip 1.10.5
+./checks/staging/ViewerChecks.exe --unpack-test ./LightView-win64.zip 1.10.6
 ```
 
 ## 发布更新
@@ -110,6 +110,8 @@ $version = (Get-Item portable/LightView.exe).VersionInfo.ProductVersion -replace
 ```
 
 PowerShell 7 脚本从 `docs/RELEASE-v版本号.md` 的简体中文和 English 两节提取以 `- ` 开头的更新条目，分别写入 `notes.zh_CN` 与 `notes.en`。使用 UTF-8 编码，版本文件总大小不得超过 16 KiB。软件仅以纯文本显示当前语言的内容。旧格式没有更新说明时，仍可检查、下载和安装。
+
+“不再提示更新，仅手动检查”和“启动时自动检查更新”共用同一设置项 `updates/checkOnStartup`，勾选状态相反。手动检查不受该设置影响。从 1.10.6 起，主窗口持有独立的 UpdateDialog，启动提醒、设置、关于和托盘共用同一个下载任务。后台下载退出前台对话框的事件循环，传输和重试计时器继续运行。校验完成进入 Ready 状态，截图、编辑或拖动时推迟显示提示。只有用户点击“立即安装”才进入 Preparing 并调用安装流程。回归测试覆盖后台看图、截图、切换语言、托盘重开、稍后安装及显式确认。
 
 1.10.5 开始在程序目录的 `updates` 子目录保留按版本和 SHA-256 命名的部分下载。续传前重新计算已有数据的摘要，向原始发布地址发送 Range 请求。仅在 206 响应范围完全匹配时追加。收到完整 200 时重写，收到 416 时清空并限次重试。下载 60 秒无数据或遇到临时网络故障时，默认按 2、4、8、16、32 秒重试。服务端给出更长的秒数时遵循 Retry-After，超过 5 分钟转手动重试。速度基于最近约 5 秒的流量，每半秒刷新。只在整包大小和摘要匹配时安装。新版启动后清理自身版本及更早版本的下载文件，保留其他文件。
 

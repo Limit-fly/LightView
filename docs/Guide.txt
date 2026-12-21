@@ -1,4 +1,4 @@
-LightView 1.10.5 for Windows x64
+LightView 1.10.6 for Windows x64
 
 Getting started
   Extract the entire archive and run LightView.exe. Keep the libraries and plugin folders together.
@@ -7,15 +7,21 @@ Getting started
 
 Installing an update
   Check for updates on startup is on by default. Turn it off at the bottom of Settings.
-  If a newer version is available, read the release notes and click Update now to install it.
+  If a newer version is available, read the release notes and click Update now to start the download.
+  Select Run in background to keep viewing images and taking screenshots. Right-click the tray icon
+  and select Download progress to see the transfer again. LightView asks before installing and waits
+  until you finish capturing or editing. Select Install now to restart or Later to keep the package.
+  Open Download progress again when ready to install.
   Remind me later waits until next launch. Select Don't remind me about this version to skip it.
+  Select Only check for updates manually to turn off all automatic update reminders. To restore
+  reminders, enable Check for updates on startup in Settings.
   Manual checks in Settings or About still show the skipped version.
   The download window shows progress, speed and time remaining. LightView retries interrupted
   transfers up to five times. Select Retry to continue if all attempts fail.
-  Select Pause download or close the window to save progress. Check for updates and click Update now
-  to resume the same release, even after a restart. Downloads are kept in the updates folder next to
+  Select Pause download or close the window to save progress. Choose Resume download
+  or check for the same release after restarting. Downloads are kept in the updates folder next to
   the app. On startup the new version removes the downloaded package and the folder if empty.
-  After verification LightView extracts the package, closes, updates
+  After you confirm installation, LightView extracts the package, closes, updates
   the program files in place and restarts. Settings, the current image and pins are restored.
   Keep the program folder writable. If a file is locked, LightView tries to restore the old version.
   Only one viewer runs per Windows user session. Opening a second image reuses the current window.

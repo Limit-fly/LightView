@@ -28,7 +28,11 @@ public:
     QImage testDesktop;
 #endif
     QSystemTrayIcon tray;
-    TrayMenu menu{4},imageMenu;
+    TrayMenu menu{5,230},imageMenu;
+    // One window and network session outlive all transient Settings/About sheets.
+    UpdateDialog updateTask{nullptr,&prefs};
+    QTimer updateNotice;
+    Button *progressItem=nullptr;
     ResizeGrip *grip;
     Button *minus,*closeBtn,*openBtn,*prevBtn,*nextBtn;
     QFileSystemWatcher folderWatcher;
@@ -54,6 +58,7 @@ public:
             qApp->setFont(lvFont(14));
             updateTitle();
             updateTrayTip();
+            updateTask.refreshLanguage();
             update();
         });
         setAttribute(Qt::WA_TranslucentBackground);setMouseTracking(true);setAcceptDrops(true);
@@ -61,9 +66,28 @@ public:
             // Allow the desktop compositor to remove the popup before grabbing.
             QTimer::singleShot(120,this,&Viewer::startCapture);
         });
-        menu.add(Gear,Caption("设置","Settings"),61,[this]{settings();});
-        menu.add(Info,Caption("关于","About"),103,[this]{sheet(About);});
-        menu.add(Quit,Caption("退出","Quit"),159,[this]{exitNow();});
+        menu.add(Download,Caption("查看下载进度","Download progress"),61,[this]{
+            if(!inDialog&&hasUpdateTask())openUpdate();
+        });
+        progressItem=menu.items.last();
+        progressItem->setEnabled(false);
+        menu.add(Gear,Caption("设置","Settings"),103,[this]{settings();});
+        menu.add(Info,Caption("关于","About"),145,[this]{sheet(About);});
+        menu.add(Quit,Caption("退出","Quit"),201,[this]{exitNow();});
+        updateNotice.setSingleShot(true);
+        connect(&updateNotice,&QTimer::timeout,this,&Viewer::notifyDownload);
+        updateTask.stateChanged=[this]{
+            progressItem->setEnabled(hasUpdateTask());
+            if(!updateTask.isVisible()&&(updateTask.state==UpdateDialog::Ready||updateTask.state==UpdateDialog::Failed))
+                updateNotice.start(0);
+        };
+        updateTask.installRequested=[this](UpdateDialog &dialog){
+            QScopedValueRollback<bool> guard(inDialog,true);
+            if(!dialog.isModal()){
+                dialog.hide();dialog.setModal(true);dialog.show();
+            }
+            installUpdate(dialog);
+        };
         imageMenu.add(Info,Caption("关于图片","Image info"),19,[this]{details();});
         imageMenu.add(Gear,Caption("设置","Settings"),61,[this]{settings();});
         imageMenu.add(Pencil,Caption("编辑","Edit"),117,[this]{edit();});
@@ -276,13 +300,54 @@ public:
             QTimer::singleShot(600,this,&Viewer::showPendingUpdate);
             return;
         }
+        openUpdate(nullptr,std::exchange(pendingUpdate,Release{}));
+    }
+    bool hasUpdateTask()const{
+        return updateTask.state==UpdateDialog::Downloading||updateTask.state==UpdateDialog::Paused||
+               updateTask.state==UpdateDialog::Ready||(updateTask.state==UpdateDialog::Failed&&updateTask.retryDownload);
+    }
+    void notifyDownload(){
+        if(leaving||updateTask.isVisible())return;
+        if(inDialog||QApplication::activeModalWidget()||QApplication::activePopupWidget()||
+           QApplication::mouseButtons()!=Qt::NoButton){
+            updateNotice.start(500);return;
+        }
+        if(updateTask.state==UpdateDialog::Failed){
+            tray.showMessage(uiText("轻览 · 更新未完成","LightView · Update unsuccessful"),updateTask.detail,QSystemTrayIcon::Warning);
+            return;
+        }
+        if(updateTask.state!=UpdateDialog::Ready)return;
+        // A background completion must not take focus from the current application.
+        auto s=QGuiApplication::screenAt(QCursor::pos());
+        if(!s)s=screen();
+        auto corner=s->availableGeometry().bottomRight();
+        constrain(&updateTask,corner-QPoint(updateTask.width()+12,updateTask.height()+12),s);
+        updateTask.setModal(false);
+        updateTask.setAttribute(Qt::WA_ShowWithoutActivating);
+        updateTask.show();
+    }
+    void openUpdate(Sheet *origin=nullptr,Release offer={}){
         QScopedValueRollback<bool> guard(inDialog,true);
-        UpdateDialog dialog(this,&prefs);
-        dialog.verified=[this](UpdateDialog &d){installUpdate(d);};
-        dialog.latest=std::exchange(pendingUpdate,Release{});
-        dialog.setState(UpdateDialog::Available);
-        constrain(&dialog,geometry().center()-dialog.rect().center(),screen());
-        dialog.exec();
+        cancelStartupCheck();
+        updateNotice.stop();
+        if(updateTask.isVisible())updateTask.hide();
+        updateTask.setAttribute(Qt::WA_ShowWithoutActivating,false);
+        updateTask.setModal(false);
+        if(!hasUpdateTask()){
+            if(offer.version.isEmpty())updateTask.check();
+            else{
+                updateTask.latest=std::move(offer);
+                updateTask.setState(UpdateDialog::Available);
+            }
+        }
+        auto anchor=origin?static_cast<QWidget*>(origin):this;
+        auto s=anchor->screen();
+        const bool here=anchor->isVisible()&&!anchor->isMinimized();
+        if(!here)if(auto cursorScreen=QGuiApplication::screenAt(QCursor::pos()))s=cursorScreen;
+        auto center=here?anchor->geometry().center():s->availableGeometry().center();
+        constrain(&updateTask,center-updateTask.rect().center(),s);
+        int result=updateTask.exec();
+        if(result==UpdateDialog::Background&&origin)origin->reject();
     }
     int sheet(Page page,QString msg={}){
         if(inDialog)return 0;
@@ -314,12 +379,11 @@ public:
             });
         }
         if(d.updateButton)connect(d.updateButton,&QAbstractButton::clicked,&d,[this,&d]{
-            cancelStartupCheck();
-            UpdateDialog dialog(&d,&prefs);
-            dialog.verified=[this](UpdateDialog &dialog){installUpdate(dialog);};
-            constrain(&dialog,d.geometry().center()-dialog.rect().center(),d.screen());
-            dialog.check();
-            dialog.exec();
+            openUpdate(&d);
+            if(d.startupUpdates){
+                QSignalBlocker block(d.startupUpdates);
+                d.startupUpdates->setChecked(startupChecksEnabled());
+            }
         });
         if(d.folderButton){
             showSaveDirectory(d);

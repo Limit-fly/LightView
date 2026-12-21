@@ -42,14 +42,16 @@ struct Release {
 
 class UpdateDialog final:public QDialog {
 public:
-    enum State { Checking, Current, Available, Downloading, Preparing, Restarting, Failed };
+    enum State { Checking, Current, Available, Downloading, Paused, Ready, Preparing, Restarting, Failed };
+    static constexpr int Background=42;
     State state=Checking;
     Release latest;
     QString current=qApp->applicationVersion(),destination=install::downloads();
-    std::function<void(UpdateDialog&)> verified;
+    std::function<void(UpdateDialog&)> installRequested;
+    std::function<void()> stateChanged;
     QString filePath,headline,detail;
     Button *primary,*secondary;
-    RememberChoice *skip;
+    RememberChoice *skip,*manualOnly;
     QPlainTextEdit *changes;
     QSettings *prefs=nullptr;
     std::function<void(const Release &)> backgroundResult;
@@ -72,9 +74,11 @@ public:
         setFixedSize(460,299);
         setWindowTitle(uiText("检查更新","Check for updates"));
         new SettingsDrag(this);
-        button(this,Close,uiText("关闭","Close"),Round,{392,30,36,36},[this]{reject();});
+        button(this,Close,Caption("关闭","Close"),Round,{392,30,36,36},[this]{reject();});
         skip=new RememberChoice(this,Caption("此版本不再提示","Don't remind me about this version"));
         skip->setGeometry(30,307,392,37);
+        manualOnly=new RememberChoice(this,Caption("不再提示更新，仅手动检查","Only check for updates manually"));
+        manualOnly->setGeometry(30,345,392,37);
         changes=new QPlainTextEdit(this);
         changes->setGeometry(46,149,367,118);
         changes->setReadOnly(true);changes->setFrameShape(QFrame::NoFrame);
@@ -87,15 +91,27 @@ public:
             "QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical{height:0;}"
             "QScrollBar::add-page:vertical,QScrollBar::sub-page:vertical{background:transparent;}");
         secondary=button(this,None,uiText("版本说明","Release notes"),Soft,{36,217,171,46},[this]{
-            if(state==Available){reject();return;}
+            if(state==Available||state==Ready||state==Paused){reject();return;}
             if(state==Checking||state==Downloading){reject();return;}
             QDesktopServices::openUrl(QUrl(Release::base()+(latest.version.isEmpty()?"latest":"tag/v"+latest.version)));
         });
         primary=button(this,None,uiText("检查更新","Check for updates"),Filled,{217,217,207,46},[this]{
-            if(state==Available)download();
+            if(state==Downloading)QDialog::done(Background);
+            else if(state==Ready){
+                if(!installRequested)return;
+                setState(Preparing);
+                installRequested(*this);
+            }
+            else if(state==Available||state==Paused)download();
             else if(state==Failed&&retryDownload)download();
             else if(state==Failed)check();
             else if(state==Current)accept();
+        });
+        connect(manualOnly,&QCheckBox::clicked,this,[this](bool manual){
+            if(!prefs)return;
+            prefs->setValue("updates/checkOnStartup",!manual);
+            prefs->sync();
+            updateReminderControls();
         });
         retryTimer.setSingleShot(true);
         connect(&retryTimer,&QTimer::timeout,this,&UpdateDialog::requestArchive);
@@ -116,11 +132,16 @@ public:
             if(reply->isRunning())reply->abort();
             reply->deleteLater();
         }
-        if(!filePath.isEmpty())discardFile();
+        // A verified package survives "Later" and an application restart.
+        if(!filePath.isEmpty()&&state!=Ready)discardFile();
         temp.reset();filePath.clear();
     }
     void done(int result)override{
         if(state==Preparing||state==Restarting)return;
+        if(state==Ready||state==Paused){QDialog::done(result);return;}
+        if(state==Downloading){
+            stop();setState(Paused);QDialog::done(result);return;
+        }
         if(prefs&&state==Available){
             if(skip->isChecked())prefs->setValue("updates/skippedVersion",latest.version);
             else if(prefs->value("updates/skippedVersion").toString()==latest.version)
@@ -129,7 +150,13 @@ public:
         }
         stop();QDialog::done(result);
     }
+    void updateReminderControls(){
+        skip->setEnabled(!manualOnly->isChecked());
+        secondary->setText(manualOnly->isChecked()?uiText("关闭","Close"):uiText("稍后提醒","Remind me later"));
+        secondary->setAccessibleName(secondary->text());
+    }
     void setState(State next,QString error={}){
+        const bool changed=state!=next;
         state=next;
         if(backgroundResult&&state!=Checking){
             auto notify=std::move(backgroundResult);
@@ -140,13 +167,14 @@ public:
         const bool offer=state==Available;
         const auto center=geometry().center();
         const bool transfer=state==Downloading;
-        setFixedSize(460,offer?432:transfer?343:299);
+        setFixedSize(460,offer?470:transfer?343:299);
         if(isVisible())constrain(this,center-rect().center(),screen());
         primary->move(217,height()-82);secondary->move(36,height()-82);
-        changes->setVisible(offer);skip->setVisible(offer);
+        changes->setVisible(offer);skip->setVisible(offer);manualOnly->setVisible(offer);
         if(offer){
             changes->setPlainText(latest.notes());
             skip->setChecked(prefs&&prefs->value("updates/skippedVersion").toString()==latest.version);
+            manualOnly->setChecked(prefs&&!prefs->value("updates/checkOnStartup",true).toBool());
         }
         const bool committing=state==Preparing||state==Restarting;
         const bool busy=state==Checking||state==Downloading||committing;
@@ -164,12 +192,21 @@ public:
             action=uiText("完成","Done");break;
         case Available:
             headline=uiText("发现新版本 ","New version available   ")+latest.version;
-            detail=uiText("更新后自动重启，保留设置和贴图。","Restarts automatically and keeps settings and pins.");
+            detail=uiText("可在后台下载，安装前会再次询问。","Download in the background. Confirm before installing.");
             action=uiText("立即更新","Update now");break;
         case Downloading:
             headline=uiText("正在下载版本 ","Downloading version ")+latest.version;
-            detail=uiText("下载完成后将自动校验、安装并重启。","LightView will verify the download, install it and restart.");
-            action=uiText("下载中…","Downloading…");break;
+            detail=uiText("后台下载时可正常看图和截图，安装前会询问。","Keep viewing and capturing. Confirm before installing.");
+            action=uiText("后台下载","Run in background");break;
+        case Paused:
+            headline=uiText("下载已暂停","Download paused");
+            detail=progressText()+"\n"+uiText("已保留进度，可以继续下载。","Your progress has been saved.");
+            action=uiText("继续下载","Resume download");break;
+        case Ready:
+            headline=uiText("版本 %1 已下载并校验","Version %1 is ready").arg(latest.version);
+            detail=uiText("是否立即安装？安装后轻览将重启，保留设置、当前图片和桌面贴图。",
+                          "Install now? LightView will restart and restore settings, the current image and pins.");
+            action=uiText("立即安装","Install now");break;
         case Preparing:
             headline=uiText("正在准备安装…","Preparing the update…");
             detail=uiText("正在解压并核对新版文件，请稍候。","Extracting and checking the new files. Please wait.");
@@ -182,12 +219,21 @@ public:
             headline=uiText("更新未完成","Update unsuccessful");detail=error;
             action=uiText("重试","Retry");break;
         }
-        secondary->setText(transfer?uiText("暂停下载","Pause download"):offer?uiText("稍后提醒","Remind me later"):
+        secondary->setText(state==Ready?uiText("稍后安装","Later"):state==Paused?uiText("关闭","Close"):
+                           transfer?uiText("暂停下载","Pause download"):offer?uiText("稍后提醒","Remind me later"):
                            busy?uiText("取消","Cancel"):uiText("版本说明","Release notes"));
         secondary->setAccessibleName(secondary->text());
-        primary->setText(action);primary->setAccessibleName(action);primary->setEnabled(!busy);
+        if(offer)updateReminderControls();
+        primary->setText(action);primary->setAccessibleName(action);primary->setEnabled(transfer||!busy);
         primary->setAccessibleDescription(headline+" "+detail);
         update();
+        if(changed&&stateChanged)stateChanged();
+    }
+    void refreshLanguage(){
+        setWindowTitle(uiText("检查更新","Check for updates"));
+        changes->setAccessibleName(uiText("本次更新内容","What's new"));
+        changes->setFont(lvFont(14));
+        setState(state,uiText("更新中断，请重试。","Update interrupted. Please retry."));
     }
     void fail(QString message){stop();setState(Failed,message);}
     void fileError(){
@@ -266,14 +312,13 @@ public:
         resetStats();setState(Downloading);statsTimer.start();return true;
     }
     void download(){
-        if((state==Available||retryDownload)&&startFile())requestArchive();
+        if((state==Available||state==Paused||retryDownload)&&startFile())requestArchive();
     }
     void requestArchive(){
         if(state!=Downloading||!temp)return;
         if(received==latest.size){finishFile();return;}
         resetStats();
-        detail=received?uiText("正在续传，下载完成后将自动校验并安装。","Resuming. LightView will verify and install the update."):
-                        uiText("下载完成后将自动校验、安装并重启。","LightView will verify, install and restart automatically.");
+        if(received)detail=uiText("正在续传，下载完成后会询问是否安装。","Resuming. You’ll be asked before installation.");
         refreshStats();
 #ifdef LIGHTVIEW_CHECKS
         if(testArchive.isValid()){request(testArchive);return;}
@@ -309,8 +354,7 @@ public:
         if(!temp->flush()){fileError();return;}
         filePath=temp->fileName();
         temp->close();statsTimer.stop();retryTimer.stop();
-        setState(Preparing);
-        if(verified)verified(*this);
+        setState(Ready);
     }
 #ifdef LIGHTVIEW_CHECKS
     QUrl testArchive;
@@ -388,7 +432,7 @@ public:
     }
     void paintEvent(QPaintEvent*)override{
         QPainter p(this);surface(p,rect(),26);
-        box(p,{36,30,40,40},14,lilac);lvIcon(p,state==Restarting||state==Current?Tick:Info,{56,50},22,purple);
+        box(p,{36,30,40,40},14,lilac);lvIcon(p,state==Restarting||state==Current||state==Ready?Tick:Info,{56,50},22,purple);
         label(p,{88,27,280,26},windowTitle(),19,ink,600);
         label(p,{89,53,280,19},uiText("当前版本 ","Current version ")+current,12,muted);
         if(state==Available){
@@ -417,7 +461,7 @@ public:
         box(p,{35,84,390,119},18,pale);
         label(p,{50,93,359,27},headline,16,state==Failed?danger:ink,600);
         p.setFont(lvFont(14));p.setPen(muted);
-        p.drawText(QRect(50,122,360,48),Qt::TextWordWrap|Qt::AlignTop,detail);
+        p.drawText(QRect(50,122,360,74),Qt::TextWordWrap|Qt::AlignTop,detail);
     }
 };
 }
