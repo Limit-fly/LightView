@@ -1,5 +1,5 @@
 #pragma once
-#include <QtWidgets>
+#include "language.h"
 #include <cmath>
 
 namespace ui {
@@ -8,7 +8,7 @@ enum Glyph { None, Close, Minus, Photo, Folder, Quit, Hide, Info, Gear, Tick, Pi
     Grip, Pencil, Snip, BoxTool, Oval, PointerTool, TypeTool, BackStep, ForwardStep, Duplicate, Export,
     SelectMark, LineMark, Highlight, NumberMark, Pixelate, PaletteDot, RemoveMark, SaveDisk, LongShot };
 inline QFont lvFont(int px,int weight=400) {
-    QFont f("Microsoft YaHei UI");
+    QFont f(english?"Segoe UI":"Microsoft YaHei UI");
     f.setPixelSize(px); f.setWeight(QFont::Weight(weight)); return f;
 }
 inline void box(QPainter &p,QRectF r,qreal radius,QColor bg,QColor edge=Qt::transparent) {
@@ -16,7 +16,9 @@ inline void box(QPainter &p,QRectF r,qreal radius,QColor bg,QColor edge=Qt::tran
     p.drawRoundedRect(r,radius,radius);
 }
 inline void label(QPainter &p,QRect r,QString s,int size,QColor c=ink,int weight=400,int align=Qt::AlignVCenter|Qt::AlignLeft) {
-    p.setFont(lvFont(size,weight)); p.setPen(c); p.drawText(r,align|Qt::TextSingleLine,s);
+    QFont font=lvFont(size,weight);
+    while(size>11&&QFontMetrics(font).horizontalAdvance(s)>r.width())font.setPixelSize(--size);
+    p.setFont(font);p.setPen(c);p.drawText(r,align|Qt::TextSingleLine,s);
 }
 inline void lvIcon(QPainter &p,Glyph glyph,QPointF mid,qreal size,QColor c) {
     p.save(); p.translate(mid);p.scale(size/24,size/24);p.translate(-12,-12);
@@ -85,8 +87,10 @@ class Button:public QAbstractButton {
 public:
     Glyph mark;Kind kind;QString detail;
     QColor dot;
-    Button(QWidget *w,Glyph g,QString title,Kind k,QRect area,QString subtitle={}):QAbstractButton(w),mark(g),kind(k),detail(subtitle) {
-        setText(title);setAccessibleName(title);setGeometry(area);setCursor(Qt::PointingHandCursor);
+    Button(QWidget *w,Glyph g,Caption title,Kind k,QRect area,QString subtitle={}):QAbstractButton(w),mark(g),kind(k),detail(subtitle) {
+        auto refresh=[this,title]{setText(title.text());setAccessibleName(text());};
+        if(title.zh==title.en)refresh();else onLanguageChanged(this,refresh);
+        setGeometry(area);setCursor(Qt::PointingHandCursor);
         setFocusPolicy(k==OnImage?Qt::NoFocus:Qt::StrongFocus);
         setAttribute(Qt::WA_Hover); setMouseTracking(true);
     }
@@ -123,13 +127,12 @@ public:
         if(kind==LinkRow){
             box(p,r,17,h?lilac:pale);
             lvIcon(p,mark,{28,31},22,purple);
-            if(mark==Folder){
+            if(mark==Folder||mark==Snip){
                 label(p,{54,6,width()-90,25},text(),15,ink,600);
                 const auto path=QFontMetrics(lvFont(12)).elidedText(detail,Qt::ElideMiddle,width()-100);
-                label(p,{54,31,width()-90,23},path,12,muted);
+                label(p,{54,31,width()-90,23},path,12,mark==Snip?(property("conflict").toBool()?danger:purple):muted);
             }else{
                 label(p,{54,0,width()-90,62},text(),15,ink,600);
-                if(!detail.isEmpty())label(p,{143,0,width()-185,62},detail,13,mark==Snip&&property("conflict").toBool()?danger:purple,500,Qt::AlignRight|Qt::AlignVCenter);
             }
             lvIcon(p,Next,{width()-28.,31},18,muted);
             return;
@@ -159,7 +162,7 @@ public:
         label(p,rect().translated(off,0),text(),15,fg,600,Qt::AlignCenter);
     }
 };
-inline Button* button(QWidget *w,Glyph g,QString s,Kind k,QRect r,std::function<void()> act,QString detail={}) {
+inline Button* button(QWidget *w,Glyph g,Caption s,Kind k,QRect r,std::function<void()> act,QString detail={}) {
     auto b=new Button(w,g,s,k,r,detail);
     QObject::connect(b,&QAbstractButton::clicked,w,[act]{act();});return b;
 }
@@ -173,6 +176,140 @@ inline void constrain(QWidget *w,QPoint pt,QScreen *s) {
     auto a=s->availableGeometry().adjusted(3,3,-3,-3);
     w->move(qMax(a.left(),qMin(pt.x(),a.right()+1-w->width())),qMax(a.top(),qMin(pt.y(),a.bottom()+1-w->height())));
 }
+// Buttons receive normal clicks until the pointer actually starts dragging.
+// Text fields and file views keep their native left-button selection gestures.
+class SettingsDrag final : public QObject {
+    QDialog *dialog;
+    QPointer<QAbstractButton> pressedButton;
+    QPoint press,offset;
+    bool held=false,moved=false;
+    void finish(){
+        held=false;
+        pressedButton.clear();
+        if(QWidget::mouseGrabber()==dialog)dialog->releaseMouse();
+    }
+    void dragTo(QPoint global){
+        if(!moved){
+            if((global-press).manhattanLength()<4)return;
+            moved=true;
+            if(pressedButton)pressedButton->setDown(false);
+            dialog->grabMouse(Qt::ClosedHandCursor);
+        }
+        auto screen=QGuiApplication::screenAt(global);
+        if(!screen)screen=dialog->screen();
+        constrain(dialog,global-offset,screen);
+    }
+    bool eventFilter(QObject *object,QEvent *event)override{
+        const auto type=event->type();
+        if(object==dialog&&(type==QEvent::Hide||type==QEvent::WindowDeactivate||type==QEvent::UngrabMouse)){
+            if(held)finish();
+            return false;
+        }
+        if(type!=QEvent::MouseButtonPress&&type!=QEvent::MouseButtonDblClick&&type!=QEvent::MouseButtonRelease
+           &&type!=QEvent::MouseMove)return false;
+        auto widget=qobject_cast<QWidget*>(object);
+        if(!widget||widget->window()!=dialog||!dialog->isVisible())return false;
+        auto mouse=static_cast<QMouseEvent*>(event);
+        const QPoint global=mouse->globalPosition().toPoint();
+        if(type==QEvent::MouseButtonPress||type==QEvent::MouseButtonDblClick){
+            if(mouse->button()!=Qt::LeftButton||mouse->buttons()!=Qt::LeftButton)return false;
+            if(widget==dialog){
+                if(dialog->childAt(mouse->position().toPoint()))return false;
+            }else{
+                auto button=qobject_cast<QAbstractButton*>(widget);
+                if(!button||button->parentWidget()!=dialog||qobject_cast<QToolButton*>(button))return false;
+                pressedButton=button;
+            }
+            held=true;moved=false;press=global;offset=global-dialog->pos();
+            return widget==dialog;
+        }
+        if(!held)return false;
+        if(type==QEvent::MouseMove){
+            if(mouse->buttons()&Qt::LeftButton)dragTo(global);
+            else finish();
+            return moved;
+        }
+        if(mouse->button()!=Qt::LeftButton)return false;
+        dragTo(global);
+        const bool consume=moved||widget==dialog;
+        finish();return consume;
+    }
+public:
+    explicit SettingsDrag(QDialog *owner):QObject(owner),dialog(owner){qApp->installEventFilter(this);}
+};
+class FilePicker : public QFileDialog {
+    Button *closeButton=nullptr;
+public:
+    enum Purpose { DefaultFolder, OpenImage, SavePng };
+    FilePicker(QWidget *owner,Purpose purpose,const QString &title,const QString &path,QString filters={})
+        :QFileDialog(owner,title,path,filters){
+        setOption(QFileDialog::DontUseNativeDialog);
+        setWindowFlags(Qt::Dialog|Qt::FramelessWindowHint|Qt::NoDropShadowWindowHint);
+        setAttribute(Qt::WA_TranslucentBackground);
+        const bool directory=purpose==DefaultFolder;
+        if(directory){
+            setFileMode(QFileDialog::Directory);
+            setOption(QFileDialog::ShowDirsOnly);
+            setDirectory(path);
+        }else if(purpose==SavePng){
+            setAcceptMode(QFileDialog::AcceptSave);
+            setDefaultSuffix("png");
+            setNameFilter(uiText("PNG 图片 (*.png)","PNG image (*.png)"));
+        }else{
+            setFileMode(QFileDialog::ExistingFile);
+            setOption(QFileDialog::HideNameFilterDetails);
+        }
+        setViewMode(QFileDialog::List);
+        setWindowTitle(title);
+        setLabelText(QFileDialog::LookIn,uiText("位置","Look in"));
+        setLabelText(QFileDialog::FileName,directory?uiText("文件夹","Folder"):uiText("文件名","File name"));
+        setLabelText(QFileDialog::FileType,uiText("类型","Type"));
+        setLabelText(QFileDialog::Accept,directory?uiText("选择文件夹","Select folder"):
+                     purpose==SavePng?uiText("保存","Save"):uiText("打开","Open"));
+        setLabelText(QFileDialog::Reject,uiText("取消","Cancel"));
+        setSidebarUrls({QUrl("file:"),QUrl::fromLocalFile(QStandardPaths::writableLocation(QStandardPaths::DesktopLocation)),
+                        QUrl::fromLocalFile(QStandardPaths::writableLocation(QStandardPaths::PicturesLocation)),
+                        QUrl::fromLocalFile(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation))});
+        localizePlaces(this);
+        if(auto types=findChild<QComboBox*>("fileTypeCombo");directory&&types)types->setItemText(0,uiText("文件夹","Folder"));
+        const QHash<QString,QString> hints={{"backButton",uiText("后退","Back")},{"forwardButton",uiText("前进","Forward")},
+            {"toParentButton",uiText("上一级文件夹","Parent folder")},{"newFolderButton",uiText("新建文件夹","New folder")},
+            {"listModeButton",uiText("列表","List")},{"detailModeButton",uiText("详细信息","Details")}};
+        for(auto tool:findChildren<QToolButton*>()){
+            const auto hint=hints.value(tool->objectName());
+            if(!hint.isEmpty()){tool->setToolTip(hint);tool->setAccessibleName(hint);}
+        }
+        layout()->setContentsMargins(34,84,34,34);
+        layout()->setSpacing(9);
+        setStyleSheet(
+            "QLabel{color:#44405a;}"
+            "QLineEdit,QComboBox,QListView,QTreeView{background:white;color:#25243b;"
+            "border:1px solid #ddd9ee;border-radius:10px;padding:5px;selection-background-color:#6252c6;selection-color:white;}"
+            "QComboBox::drop-down{border:0;width:22px;}"
+            "QToolButton{background:#f1effa;border-radius:9px;padding:5px;}"
+            "QToolButton:hover,QPushButton:hover{background:#ded8fc;}"
+            "QPushButton{background:#ebe7ff;color:#5544b2;border-radius:14px;padding:8px 16px;}"
+            "QPushButton:default{background:#6252c6;color:white;}"
+            "QPushButton:disabled{background:#eeeef4;color:#9290a1;}");
+        closeButton=button(this,Close,Caption("关闭","Close"),Round,{},[this]{reject();});
+        resize(QSize(728,482).boundedTo(owner->screen()->availableGeometry().size()-QSize(8,8)));
+        new SettingsDrag(this);
+    }
+    void resizeEvent(QResizeEvent *e)override{
+        QFileDialog::resizeEvent(e);
+        if(closeButton)closeButton->setGeometry(width()-65,29,36,36);
+    }
+    void paintEvent(QPaintEvent*)override{
+        QPainter p(this);surface(p,rect(),26);
+        box(p,{36,28,40,40},14,lilac);lvIcon(p,Folder,{56,48},22,purple);
+        label(p,{89,27,260,42},windowTitle(),21,ink,600);
+    }
+};
+class SaveDirectoryPicker final : public FilePicker {
+public:
+    SaveDirectoryPicker(QWidget *owner,const QString &path)
+        :FilePicker(owner,DefaultFolder,uiText("默认保存位置","Default save folder"),path){}
+};
 inline QString saveDirectory(const QSettings *prefs=nullptr){
     const auto dir=prefs?prefs->value("capture/saveDirectory").toString():QString();
     if(!dir.isEmpty())return dir;
@@ -183,7 +320,7 @@ enum Page{Confirm,Settings,About,Error};
 enum CloseAction{AskOnClose=0,ToTray=1,ExitApp=2};
 class RememberChoice final:public QCheckBox {
 public:
-    explicit RememberChoice(QWidget *owner):QCheckBox("记住我的选择，下次不再询问",owner){
+    explicit RememberChoice(QWidget *owner):QCheckBox(uiText("记住我的选择，下次不再询问","Remember my choice"),owner){
         setCursor(Qt::PointingHandCursor);setFont(lvFont(14));
     }
     bool hitButton(const QPoint &pos)const override{return rect().contains(pos);}
@@ -200,52 +337,59 @@ class Sheet:public QDialog {
 public:
     Page page;QString message;
     RememberChoice *remember=nullptr;
-    QButtonGroup closeOptions;
+    QButtonGroup closeOptions,languages;
     Button *formatButton=nullptr,*keyButton=nullptr,*folderButton=nullptr;
     Sheet(Page type,QWidget *parent,QString msg={},CloseAction action=AskOnClose):QDialog(parent,Qt::Dialog|Qt::FramelessWindowHint|Qt::NoDropShadowWindowHint),page(type),message(msg){
         setAttribute(Qt::WA_TranslucentBackground);setWindowIcon(qApp->windowIcon());
-        setFixedSize(416,type==Settings?482:type==About?326:type==Error?254:282);
-        auto title=QStringList{"关闭轻览","设置","关于轻览","无法打开图片"}.at(page);
+        setFixedSize(416,type==Settings?558:type==About?326:type==Error?254:282);
+        auto title=QStringList{uiText("关闭轻览","Close LightView"),uiText("设置","Settings"),uiText("关于轻览","About LightView"),uiText("无法打开图片","Cannot open image")}.at(page);
         setWindowTitle(title);
-        button(this,Close,"关闭",Round,{351,29,36,36},[this]{reject();});
+        button(this,Close,Caption("关闭","Close"),Round,{351,29,36,36},[this]{reject();});
         if(page==Confirm) {
             remember=new RememberChoice(this);remember->setGeometry(30,142,238,37);
-            button(this,Quit,"退出软件",Soft,{36,197,138,48},[this]{done(ExitApp);});
-            button(this,Hide,"隐藏到托盘",Filled,{186,197,194,48},[this]{done(ToTray);});
+            button(this,Quit,uiText("退出软件","Quit"),Soft,{36,197,138,48},[this]{done(ExitApp);});
+            button(this,Hide,uiText("隐藏到托盘","Hide to tray"),Filled,{186,197,194,48},[this]{done(ToTray);});
         } else if(page==Settings) {
-            const QStringList choices={"每次询问","隐藏到托盘","退出软件"};
-            for(int i=0;i<choices.size();++i){
-                auto b=new Button(this,None,choices[i],Choice,{38+i*114,114,112,40});
-                b->setCheckable(true);closeOptions.addButton(b,i);b->setChecked(i==action);
-            }
+            new SettingsDrag(this);
+            onLanguageChanged(this,[this]{setWindowTitle(uiText("设置","Settings"));update();});
+            auto options=[this](QButtonGroup &group,int y,int current,QList<Caption> names){
+                for(int i=0;i<names.size();++i){
+                    auto b=new Button(this,None,names[i],Choice,{38+i*114,y,112,40});
+                    b->setCheckable(true);group.addButton(b,i);b->setChecked(i==current);
+                }
+            };
+            options(closeOptions,114,action,{{"每次询问","Ask every time"},{"隐藏到托盘","Hide to tray"},{"退出软件","Quit"}});
+            options(languages,229,languageMode,{{"跟随系统","System"},{"简体中文","Chinese"},{"英语","English"}});
             connect(&closeOptions,&QButtonGroup::idToggled,this,[this]{update();});
-            keyButton=new Button(this,Snip,"截图快捷键",LinkRow,{34,245,348,62});
-            folderButton=new Button(this,Folder,"默认保存位置",LinkRow,{34,315,348,62},QDir::toNativeSeparators(saveDirectory()));
-            formatButton=new Button(this,Photo,"默认看图软件",LinkRow,{34,385,348,62});
-        } else button(this,None,"知道了",Filled,{123,height()-81,170,46},[this]{accept();});
+            keyButton=new Button(this,Snip,Caption("截图快捷键","Capture shortcut"),LinkRow,{34,321,348,62});
+            folderButton=new Button(this,Folder,Caption("默认保存位置","Default save folder"),LinkRow,{34,391,348,62},QDir::toNativeSeparators(saveDirectory()));
+            formatButton=new Button(this,Photo,Caption("默认看图软件","Default image viewer"),LinkRow,{34,461,348,62});
+        } else button(this,None,uiText("知道了","OK"),Filled,{123,height()-81,170,46},[this]{accept();});
     }
     void paintEvent(QPaintEvent*) override {
         QPainter p(this);surface(p,rect(),26);
         if(page==About) {
             qApp->windowIcon().paint(&p,QRect(174,35,68,68));
-            label(p,{0,110,width(),36},"轻览   LightView",22,ink,700,Qt::AlignCenter);
-            label(p,{0,148,width(),25},"版本 "+qApp->applicationVersion()+"   ·   Qt "+QString(qVersion()),13,purple,500,Qt::AlignCenter);
-            label(p,{0,184,width(),24},"轻量的本地看图工具，专注于图片本身。",14,muted,400,Qt::AlignCenter);
-            label(p,{0,210,width(),22},"滚轮缩放   ·   左右键切图   ·   Ctrl + O 打开",13,muted,400,Qt::AlignCenter);
+            label(p,{0,110,width(),36},uiText("轻览","LightView"),22,ink,700,Qt::AlignCenter);
+            label(p,{0,148,width(),25},uiText("版本 ","Version ")+qApp->applicationVersion()+"   ·   Qt "+QString(qVersion()),13,purple,500,Qt::AlignCenter);
+            label(p,{0,184,width(),24},uiText("轻量的本地看图工具，专注于图片本身。","A lightweight viewer for local images."),14,muted,400,Qt::AlignCenter);
+            label(p,{0,210,width(),22},uiText("滚轮缩放   ·   左右键切图   ·   Ctrl + O 打开","Wheel to zoom   ·   ← → to browse   ·   Ctrl + O to open"),13,muted,400,Qt::AlignCenter);
             return;
         }
         box(p,{36,30,40,40},14,lilac);lvIcon(p,page==Settings?Gear:page==Error?Info:Quit,{56,50},22,purple);
         label(p,{89,29,250,41},windowTitle(),21,ink,600);
         if(page==Settings) {
-            label(p,{39,79,290,26},"关闭主窗口时",14,muted,500);
+            label(p,{39,79,290,26},uiText("关闭主窗口时","When closing the viewer"),14,muted,500);
             box(p,{34,110,348,48},16,pale);
-            const QStringList notes={"每次关闭时，选择退出软件或隐藏到托盘。","轻览在后台运行，单击托盘图标可恢复。","关闭主窗口将退出轻览，同时关闭所有贴图。"};
+            const QStringList notes={uiText("每次关闭时，选择退出软件或隐藏到托盘。","Ask whether to quit or hide to the tray."),uiText("轻览在后台运行，单击托盘图标可恢复。","Click the tray icon to restore the viewer."),uiText("关闭主窗口将退出轻览，同时关闭所有贴图。","Quitting LightView also closes all pins.")};
             label(p,{39,164,344,24},notes.value(closeOptions.checkedId()),13,muted);
-            label(p,{39,213,290,26},"截图与文件关联",14,muted,500);
+            label(p,{39,195,290,26},uiText("界面语言","Language"),14,muted,500);
+            box(p,{34,225,348,48},16,pale);
+            label(p,{39,289,290,26},uiText("截图与文件关联","Capture and file associations"),14,muted,500);
         }
         else if(page==Confirm) {
-            label(p,{39,83,344,25},"要退出软件，还是隐藏到右下角的系统托盘？",14,ink);
-            label(p,{39,110,344,24},"隐藏后，单击托盘图标即可恢复。",13,muted);
+            label(p,{39,83,344,25},uiText("要退出软件，还是隐藏到右下角的系统托盘？","Quit LightView or hide it in the system tray?"),14,ink);
+            label(p,{39,110,344,24},uiText("隐藏后，单击托盘图标即可恢复。","Click the tray icon to restore the viewer."),13,muted);
         } else {
             p.setPen(muted);p.setFont(lvFont(14));p.drawText(QRect(38,80,338,82),Qt::TextWrapAnywhere|Qt::AlignVCenter,message);
         }
@@ -257,7 +401,7 @@ public:
     explicit TrayMenu(int rows=3):QWidget(nullptr,Qt::Popup|Qt::FramelessWindowHint|Qt::NoDropShadowWindowHint){
         setAttribute(Qt::WA_TranslucentBackground);setFixedSize(202,50+42*rows);
     }
-    void add(Glyph icon,QString name,int y,std::function<void()> act){
+    void add(Glyph icon,Caption name,int y,std::function<void()> act){
         items<<button(this,icon,name,Menu,{17,y,168,42},[this,act]{hide();QTimer::singleShot(0,this,act);});
     }
     void popup(QPoint pt,bool imageMenu=false){

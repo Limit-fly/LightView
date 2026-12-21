@@ -1,0 +1,53 @@
+LightView 1.10.0 for Windows x64
+
+Getting started
+  Extract the entire archive and run LightView.exe. Keep the libraries and plugin folders together.
+  Save any pins you need and quit the previous version from the tray before launching an update.
+  LightView uses a single instance. Launching it again brings back the existing window.
+
+Language
+  Press Ctrl + , to open Settings. The second group selects the interface language.
+  The left button follows the Windows display language, the middle one selects Simplified Chinese,
+  and the right one selects English. The change takes effect immediately and persists across launches.
+  System mode uses Simplified Chinese for Chinese display languages and English otherwise.
+  Shortcuts to folders use the selected language. Actual names, paths and volume labels stay unchanged.
+
+Viewing
+  Drop an image into the window or press Ctrl + O. Left and Right browse the current folder.
+  Scroll to zoom around the pointer, double-click to zoom or fit, press 0 to fit or 1 for actual size.
+  Drag an edge to change the viewing area. Drag the lower-right grip to resize proportionally.
+  Right-click the image for Image info, Settings and Edit. Press Ctrl + E to edit.
+  Animated images display a still frame.
+
+Screen capture
+  Press Ctrl + Shift + A, including when LightView is in the system tray. If this shortcut is busy,
+  LightView tries Ctrl + Shift + Alt + A and shows the active shortcut. Change it in Settings.
+  Drag a selection. Drag an edge or corner to adjust it. Double-click inside it or press Enter to copy
+  and finish. Ctrl + C copies and keeps editing. Ctrl + S saves a PNG. Esc cancels.
+  Press J to start a scrolling capture. Scroll down slowly inside the selection. Leave some overlap
+  between views. Press Esc to finish stitching and return to the editor.
+  Avoid animations, repeating patterns and floating elements. The limits are 30,000 pixels and 192 MiB.
+
+Editing
+  Drag the dotted handle to move the toolbar. Hover over a tool to see its name and shortcut.
+  V selects or moves a mark. Delete removes the selected mark. C crops the image.
+  R draws rectangles and O draws ellipses. Hold Shift for a square or a circle.
+  A draws arrows. Choose single, double or tapered. L draws lines. Hold Shift to snap angles.
+  P draws with a pen, H highlights, N adds numbers and M pixelates a rectangle.
+  T adds text. Press Ctrl + Enter to confirm. Click existing text with T to edit it.
+  S opens color and size controls. Use [ and ] to change size. Ctrl + Z undoes and Ctrl + Y redoes.
+  Save exported images under a new name. PNG exports merge the marks into the image.
+
+Desktop pins
+  Ctrl + P pins the selected area above other windows. Drag to move, scroll to zoom or double-click
+  to close. Right-click to save, save as, edit again or dismiss. Enter applies edits to the pin.
+  Save again to update its file. Closing a pin leaves any previously saved file intact.
+  In Settings, choose Default save folder to change where new captures and pins are saved.
+
+Settings and exit
+  Set the close action to ask, hide to tray or quit. Click the tray icon to restore the viewer.
+  Right-click it for Settings, About and Quit. Quitting closes all pins. Save them first.
+  Drag the title or empty space in Settings and its subwindows with the left mouse button to move them.
+  To register formats, put LightView in its permanent location, open Default image viewer, select
+  the formats and click Apply. Confirm the choices in Windows Default apps.
+  Preferences are stored in %LOCALAPPDATA%\LightView\viewer.ini.

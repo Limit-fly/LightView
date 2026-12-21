@@ -50,12 +50,23 @@ try {
 }
 ```
 
-测试使用临时 INI 文件模拟文件关联。滚动截图使用测试程序绘制的页面，核对固定页眉、页脚、回滚、跳页、拼接后的像素和 PNG 输出。它不读取用户的实际桌面，也无法覆盖所有应用的滚动行为。测试文件对话框使用 Qt 控件，发布版使用系统对话框。
+测试使用临时 INI 文件模拟文件关联。滚动截图使用测试程序绘制的页面，核对固定页眉、页脚、回滚、跳页、拼接后的像素和 PNG 输出。它不读取用户的实际桌面，也无法覆盖所有应用的滚动行为。
+
+设置主窗口和子窗口使用 `SettingsDrag` 处理左键拖动。测试覆盖左键拖动、单击按钮、右键不移动窗口、输入框和文件夹列表保留选择操作，并检查松开后的鼠标捕获及父窗口位置。默认保存位置、打开图片和另存为均使用 Qt 文件对话框，以便统一显示语言。
+
+## 双语界面
+
+轻览后续所有改动和新增功能都要同时提供简体中文与英语。开发约定见项目根目录的 AGENTS.md。默认读取系统界面语言，中文使用简体中文，其他语言使用英语。配置项 `ui/language` 的值 0、1、2 分别表示跟随系统、简体中文、英语。
+
+`language.h` 提供 `uiText`、`Caption` 和常驻窗口的更新机制。Qt 标准控件使用嵌入资源的 `qtbase_zh_CN.qm`，更换 Qt 版本时一并核对翻译文件。文件选择器只在侧栏快捷位置模型修改显示标签。禁止修改真实文件系统模型中的名称。
+
+分别运行 `ViewerChecks.exe` 和 `ViewerChecks.exe --english`。测试中会切换语言、核对已打开的菜单和设置、选择“我的电脑”、检查位置栏与实际目录，并验证切换后保留文件名和路径。
 
 ## 源码导读
 
 | 文件 | 职责 |
 | --- | --- |
+| [language.h](../language.h) | 界面语言、Qt 翻译资源和侧栏固定位置 |
 | [main.cpp](../main.cpp) | 应用入口、单实例和本地进程间通信 |
 | [viewer.h](../viewer.h) | 加载图片、同目录浏览、窗口边缘调整、缩放、托盘和配置 |
 | [design.h](../design.h) | 图标、圆角控件、菜单、设置与关闭弹窗 |
@@ -76,7 +87,9 @@ try {
 New-Item -ItemType Directory portable | Out-Null
 Copy-Item build/release/LightView.exe portable/
 windeployqt --release --no-translations --no-opengl-sw --no-system-d3d-compiler --exclude-plugins qpdf,qdirect2d,qminimal,qoffscreen,qnetworklistmanager,qschannelbackend,qopensslbackend,qcertonlybackend portable/LightView.exe
-Copy-Item qt.conf,LICENSE,THIRD_PARTY.md,docs/使用说明.txt portable/
+Copy-Item qt.conf,LICENSE,THIRD_PARTY.md,docs/使用说明.txt,docs/Guide.txt portable/
+New-Item -ItemType Directory portable/docs | Out-Null
+Copy-Item docs/DEVELOPMENT.md portable/docs/
 Copy-Item licenses portable/ -Recurse
 Compress-Archive -Path portable/* -DestinationPath LightView-win64.zip
 Get-FileHash LightView-win64.zip -Algorithm SHA256

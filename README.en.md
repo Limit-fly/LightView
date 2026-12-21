@@ -1,0 +1,69 @@
+<div align="center">
+
+<img src="app.png" width="84" alt="LightView icon">
+
+# LightView
+
+**View images, capture scrolling pages and pin screenshots on Windows.**
+
+[简体中文](README.md) · **English**
+
+[Download the portable x64 app](https://github.com/Limit-fly/LightView/releases/latest/download/LightView-win64.zip) · [Release notes and checksums](https://github.com/Limit-fly/LightView/releases/latest) · [User guide](docs/Guide.txt)
+
+</div>
+
+<p align="center"><img src="docs/images/viewer.png" width="720" alt="LightView showing a photo with navigation controls"></p>
+
+## Get started
+
+1. Extract the entire `LightView-win64.zip` archive. Keep the DLLs, plugins and licenses together. Run `LightView.exe`.
+2. Drag in an image or press **Ctrl + O**. Use the arrow keys to browse the folder and scroll to zoom around the pointer.
+3. Press **Ctrl + Shift + A** to select a screen area. Double-click inside to copy it, press **Ctrl + S** to save a PNG, or **Ctrl + P** to pin it.
+
+Before upgrading, save any pins you need and quit the running version from the system tray. Launching another copy activates the existing window.
+
+## Viewing and language
+
+Move the pointer away to hide the controls. Right-click the image and choose **Image info** for dimensions, file details, zoom and shortcuts.
+
+- Drag any edge or corner to expand the view. The lower-right grip scales the window proportionally. Press **0** to fit the image.
+- In **Settings → Language**, choose System, Chinese or English. The change takes effect immediately. File names, paths, volume labels and image content stay unchanged. Press **Ctrl + ,** and select the rightmost language button to switch to English.
+- Choose whether closing the window should ask, hide to the tray or quit. Use **Settings** to change your choice.
+
+## Scrolling capture
+
+Select the scrolling content with the capture shortcut and press **J**. Scroll slowly inside the selection, keeping some overlap between views. Press **Esc** to stop stitching and return to the editor.
+
+![Scrolling capture with a stitched preview](docs/images/long-overlay.png)
+
+If the views no longer match, scroll back to the previous content and continue slowly. Avoid animations, floating ads and separately scrolling sidebars. Captures are limited to 30,000 pixels in height and a 192 MiB stitching canvas.
+
+## Annotate and pin
+
+![The floating toolbar and three arrow styles](docs/images/capture.png)
+
+| Task | How |
+| --- | --- |
+| Edit a local image | Right-click and choose Edit or press **Ctrl + E**. |
+| Annotate | Draw rectangles, ellipses, arrows and lines. Add pen strokes, highlights, text, numbers or pixelation. |
+| Draw a circle or square | Hold **Shift** while drawing an ellipse or rectangle. |
+| Copy without closing the editor | Press **Ctrl + C**. To copy and finish a capture, double-click the selection or press **Enter**. |
+| Pin to the desktop | Press **Ctrl + P**. Drag to move, scroll to zoom and double-click to close. |
+| Edit a pin | Right-click and choose Edit again. Move or delete marks and click the checkmark to apply. |
+| Save a pin | Right-click and choose Save or Save as. The file retains the original resolution at any display zoom. |
+
+**Quitting closes all pins.** The first save creates a timestamped PNG. Saving again updates the same file. Exporting flattens annotations. Dismissing a pin leaves saved files intact.
+
+## Settings and limits
+
+- Right-click an image or the tray icon for Settings. Change the capture shortcut, default save folder, close action or file associations. Drag the title or a blank area with the left mouse button to move a settings window.
+- If the default capture shortcut is busy, LightView tries **Ctrl + Shift + Alt + A**. Settings shows the active shortcut. Capture remains available while the viewer is in the tray.
+- Keep the program in a fixed location before confirming file associations in Windows Default apps.
+- Supported formats include PNG, JPEG, BMP, WebP, TIFF and SVG. Animated images display a still frame.
+- Images are processed locally. Preferences are stored in `%LOCALAPPDATA%\LightView\viewer.ini`.
+
+## Build and license
+
+Open [LightView.pro](LightView.pro) in Qt Creator with Qt 6.12.0 and MinGW 64-bit. For a command-line build, run `qmake ../LightView.pro` and `mingw32-make -j4` in a new build directory. Add `CONFIG+=checks` to qmake in a separate build directory to build the test runner. See the [build guide in Chinese](docs/DEVELOPMENT.md).
+
+LightView is released under [GPL-3.0-only](LICENSE). Qt, MinGW and other bundled components retain [their own licenses](THIRD_PARTY.md). When reporting an [issue](https://github.com/Limit-fly/LightView/issues), include the app version, Windows version, display scaling and steps to reproduce. Remove personal details from screenshots.

@@ -6,9 +6,10 @@
 #endif
 
 int main(int argc,char **argv){
+    QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
     QApplication a(argc,argv);
-    a.setApplicationName("LightView");a.setApplicationDisplayName("轻览");
-    a.setApplicationVersion("1.9.0");a.setWindowIcon(QIcon(":/app.png"));
+    a.setApplicationName("LightView");
+    a.setApplicationVersion("1.10.0");a.setWindowIcon(QIcon(":/app.png"));
     a.setQuitOnLastWindowClosed(false);a.setFont(ui::lvFont(14));
     const auto args=a.arguments();
 #ifdef LIGHTVIEW_CHECKS

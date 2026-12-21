@@ -6,6 +6,8 @@
 
 **Windows 上的看图、截图与桌面贴图工具**
 
+**简体中文** · [English](README.en.md)
+
 用滚轮看清细节，用一条悬浮工具栏完成标注，再把截图钉在桌面上对照。
 
 [下载 Windows x64 免安装版](https://github.com/Limit-fly/LightView/releases/latest/download/LightView-win64.zip) · [版本说明与校验值](https://github.com/Limit-fly/LightView/releases/latest) · [使用手册](docs/使用说明.txt) · [源码与构建](docs/DEVELOPMENT.md)
@@ -13,6 +15,12 @@
 </div>
 
 <p align="center"><img src="docs/images/viewer.png" width="720" alt="轻览看图窗口，鼠标移入时显示切图、缩放和关闭控件"></p>
+
+## 界面语言
+
+右键图片或托盘图标进入 **设置 → 界面语言**，可以选择跟随系统、简体中文或英语。切换后立即生效，并保留到下次启动。文件名、路径、卷标和图片内容保持原样。
+
+按 `Ctrl + ,` 可直接打开设置。界面语言选项从左到右依次为跟随系统、简体中文和英语。
 
 ## 第一次使用
 
@@ -59,6 +67,7 @@
 <p><img src="docs/images/remember.png" width="416" alt="关闭窗口时记住选择"> <img src="docs/images/pin-menu.png" width="202" alt="桌面贴图右键菜单"></p>
 
 - 右键图片或托盘图标进入设置，可以更改截图快捷键、默认保存位置、关闭方式和文件关联。
+- **按住鼠标左键拖动**，可以移动设置、截图快捷键、默认保存位置和默认看图软件窗口。松开左键即可停放，子窗口可以单独移动。
 - 默认截图键被占用时，轻览会尝试临时改用 `Ctrl + Shift + Alt + A`，设置页显示当前生效的快捷键。隐藏到托盘后仍可截图。
 - 文件关联需要在 Windows 的“默认应用”中确认。设置关联前请把程序目录放在固定位置。
 - 支持 PNG、JPEG、BMP、WebP、TIFF、SVG 等格式。动画图片只显示静态帧。

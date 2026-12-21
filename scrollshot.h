@@ -144,7 +144,7 @@ class ScrollCapture final: public QDialog {
     QImage miniature;
     bool finishing=false;
     int misses=0;
-    QString message="在框内向下滚动";
+    QString message=uiText("在框内向下滚动","Scroll in area");
     bool warning=false;
 public:
     VerticalJoin join;
@@ -155,7 +155,7 @@ public:
     ScrollCapture(QScreen *s,QRect selection,QRect logical,QImage initial)
         :QDialog(nullptr,Qt::Dialog|Qt::FramelessWindowHint|Qt::WindowStaysOnTopHint|Qt::NoDropShadowWindowHint),
          display(s),pixels(selection),join(std::move(initial)),opening(logical){
-        setWindowTitle("滚动截长图");
+        setWindowTitle(uiText("滚动截长图","Scrolling capture"));
         setAttribute(Qt::WA_TranslucentBackground);
         setScreen(s);setFixedSize(s->geometry().size());move(s->geometry().topLeft());
         setWindowState(Qt::WindowFullScreen);
@@ -233,16 +233,16 @@ public:
         if(!display||finishing)return;
         const auto result=join.append(grabRegion());
         if(result==VerticalJoin::Full){
-            message="已达长度上限";warning=true;timer.stop();
+            message=uiText("已达长度上限","At limit");warning=true;timer.stop();
         }else if(result==VerticalJoin::Appended){
-            misses=0;message="继续向下滚动";warning=false;updatePreview();
+            misses=0;message=uiText("继续向下滚动","Scroll down");warning=false;updatePreview();
         }else if(result==VerticalJoin::Lost||result==VerticalJoin::Backwards){
             if(++misses<3)return;
-            message=result==VerticalJoin::Backwards?"请向下滚回接缝":"未接上，请回滚";warning=true;
+            message=result==VerticalJoin::Backwards?uiText("请向下滚回接缝","Scroll down"):uiText("未接上，请回滚","Scroll back");warning=true;
         }else{
             misses=0;
             if(!warning)return;
-            message="继续向下滚动";warning=false;
+            message=uiText("继续向下滚动","Scroll down");warning=false;
         }
         update();
     }
@@ -306,7 +306,7 @@ public:
             label(p,badge.adjusted(14,0,-230,0),message,13,color,600);
             label(p,badge.adjusted(145,0,-97,0),size,13,muted,500,Qt::AlignCenter);
             box(p,badge.adjusted(277,7,-7,-7),10,purple);
-            label(p,badge.adjusted(277,7,-7,-7),"Esc  完成",13,Qt::white,600,Qt::AlignCenter);
+            label(p,badge.adjusted(277,7,-7,-7),uiText("Esc  完成","Esc  Done"),13,Qt::white,600,Qt::AlignCenter);
         }else{
             auto line=[&](int y,QString text,QColor c,int px){
                 label(p,QRect(badge.x(),badge.y()+y,badge.width(),23),text,px,c,600,Qt::AlignCenter);
@@ -314,7 +314,7 @@ public:
             line(5,message,color,badge.width()<120?11:14);
             line(28,badge.width()<120?QString("%1 px").arg(join.height()):size,muted,12);
             box(p,badge.adjusted(9,52,-9,-5),9,purple);
-            line(52,"Esc  完成",Qt::white,12);
+            line(52,uiText("Esc  完成","Esc  Done"),Qt::white,12);
         }
     }
 };

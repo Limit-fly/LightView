@@ -5,7 +5,7 @@
 namespace ui {
 
 inline QString screenshotName(){
-    return "轻览截图-"+QDateTime::currentDateTime().toString("yyyyMMdd-HHmmss-zzz")+".png";
+    return uiText("轻览截图-","LightView-")+QDateTime::currentDateTime().toString("yyyyMMdd-HHmmss-zzz")+".png";
 }
 
 // Keep the editable crop and its marks, never a reference to the whole desktop.
@@ -22,15 +22,15 @@ public:
           image(std::move(pixels)),source(image),prefs(config),base(location.size()) {
         setAttribute(Qt::WA_DeleteOnClose);
         setAttribute(Qt::WA_TranslucentBackground);
-        setWindowTitle("轻览 · 桌面贴图");
+        onLanguageChanged(this,[this]{setWindowTitle(uiText("轻览 · 桌面贴图","LightView · Pin"));});
         setScreen(monitor);
         setGeometry(location);
         setCursor(Qt::OpenHandCursor);
         menu.setWindowFlag(Qt::WindowStaysOnTopHint);
-        menu.add(SaveDisk,"保存",19,[this]{save(false);});
-        menu.add(Export,"另存为",61,[this]{save(true);});
-        menu.add(Pencil,"再次编辑",103,[this]{edit();});
-        menu.add(RemoveMark,"销毁",159,[this]{close();});
+        menu.add(SaveDisk,Caption("保存","Save"),19,[this]{save(false);});
+        menu.add(Export,Caption("另存为","Save as"),61,[this]{save(true);});
+        menu.add(Pencil,Caption("再次编辑","Edit again"),103,[this]{edit();});
+        menu.add(RemoveMark,Caption("销毁","Dismiss pin"),159,[this]{close();});
     }
     void edit();
     void applyCrop(QRect crop,QImage pixels){
@@ -51,7 +51,7 @@ private:
 
     void saveError(QString message){
         Sheet d(Error,this,message);
-        d.setWindowTitle("贴图保存失败");
+        d.setWindowTitle(uiText("贴图保存失败","Could not save pin"));
         constrain(&d,geometry().center()-d.rect().center(),screen());d.exec();
     }
     void saved(const QString &file){
@@ -63,7 +63,7 @@ private:
         label->setFont(lvFont(13,500));
         label->setTextFormat(Qt::PlainText);
         label->setStyleSheet("QLabel{background:#312e47;color:white;border-radius:13px;padding:8px 15px;}");
-        label->setText("已保存   "+QFontMetrics(label->font()).elidedText(QDir::toNativeSeparators(file),Qt::ElideMiddle,360));
+        label->setText(uiText("已保存   ","Saved   ")+QFontMetrics(label->font()).elidedText(QDir::toNativeSeparators(file),Qt::ElideMiddle,360));
         label->adjustSize();
         constrain(label,geometry().center()-label->rect().center(),screen());label->show();
         QTimer::singleShot(1900,label,&QObject::deleteLater);
@@ -73,13 +73,12 @@ private:
         const QDir folder(saveDirectory(prefs));
         if(as){
             const auto proposed=folder.filePath(screenshotName());
-            QFileDialog d(this,"贴图另存为 PNG",proposed,"PNG 图片 (*.png)");
-            d.setAcceptMode(QFileDialog::AcceptSave);d.setDefaultSuffix("png");
+            FilePicker d(this,FilePicker::SavePng,uiText("贴图另存为 PNG","Save pin as PNG"),proposed);
             if(d.exec()!=QDialog::Accepted||d.selectedFiles().isEmpty())return;
             name=d.selectedFiles().first();
             if(!name.endsWith(".png",Qt::CaseInsensitive)){
                 name+=".png";
-                if(QFileInfo::exists(name)){saveError("同名 PNG 已存在，请重新指定文件名。");return;}
+                if(QFileInfo::exists(name)){saveError(uiText("同名 PNG 已存在，请重新指定文件名。","A PNG with this name exists. Choose a new name."));return;}
             }
         }else if(name.isEmpty()){
             if(!folder.exists()&&(!prefs||!prefs->contains("capture/saveDirectory")))QDir().mkpath(folder.absolutePath());
@@ -95,11 +94,11 @@ private:
                     if(!QFileInfo::exists(name))break;
                 }
             }
-            saveError("无法写入默认保存位置，请在设置中更换目录或使用“另存为”。");return;
+            saveError(uiText("无法写入默认保存位置，请在设置中更换目录或使用“另存为”。","Cannot write to the default folder. Change it in Settings or use Save as."));return;
         }
         QSaveFile file(name);
         if(!file.open(QIODevice::WriteOnly)||!image.save(&file,"PNG")||!file.commit()){
-            saveError("无法保存，请检查磁盘空间和写入权限，或使用“另存为”。");return;
+            saveError(uiText("无法保存，请检查磁盘空间和写入权限，或使用“另存为”。","Check disk space and permissions or use Save as."));return;
         }
         saved(name);
     }

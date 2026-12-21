@@ -8,20 +8,20 @@ class TextEntry:public QDialog {
 public:
     QPlainTextEdit *field;
     TextEntry(QWidget *parent,const QString &value):QDialog(parent,Qt::Dialog|Qt::FramelessWindowHint|Qt::NoDropShadowWindowHint){
-        setWindowTitle("编辑文字");setAttribute(Qt::WA_TranslucentBackground);setFixedSize(456,276);
+        setWindowTitle(uiText("编辑文字","Edit text"));setAttribute(Qt::WA_TranslucentBackground);setFixedSize(456,276);
         field=new QPlainTextEdit(this);field->setGeometry(35,71,386,106);
-        field->setPlainText(value);field->setPlaceholderText("输入标注文字，可换行");
+        field->setPlainText(value);field->setPlaceholderText(uiText("输入标注文字，可换行","Enter text. Press Enter for a new line."));
         field->setFont(lvFont(16));field->setTabChangesFocus(true);
         field->setStyleSheet("QPlainTextEdit{background:#f4f2fc;color:#242339;padding:8px;border:1px solid #bbb3ed;border-radius:13px;selection-background-color:#6353c5;}");
-        button(this,None,"取消",Soft,{177,193,108,44},[this]{reject();});
-        button(this,Tick,"确定",Filled,{294,193,127,44},[this]{accept();});
+        button(this,None,uiText("取消","Cancel"),Soft,{177,193,108,44},[this]{reject();});
+        button(this,Tick,uiText("确定","OK"),Filled,{294,193,127,44},[this]{accept();});
         new QShortcut(QKeySequence("Ctrl+Return"),this,[this]{accept();});
         field->setFocus();field->selectAll();
     }
     void paintEvent(QPaintEvent*)override{
         QPainter p(this);surface(p,rect(),24);
-        label(p,{37,25,250,36},"编辑文字",19,ink,600);
-        label(p,{245,25,173,36},"Ctrl + Enter 确认",12,muted,400,Qt::AlignRight|Qt::AlignVCenter);
+        label(p,{37,25,250,36},uiText("编辑文字","Edit text"),19,ink,600);
+        label(p,{245,25,173,36},uiText("Ctrl + Enter 确认","Ctrl + Enter to confirm"),12,muted,400,Qt::AlignRight|Qt::AlignVCenter);
     }
 };
 class ArrowChoice:public QAbstractButton{
@@ -247,8 +247,8 @@ public:
             QPainterPath shade;shade.addRect(fullRect());
             if(!picking||adjusting)shade.addRect(to);
             p.fillPath(shade,QColor(10,12,28,124));
-            const QString sizeText=picking&&!adjusting?QString("拖动框选截图区域    ·    Esc 取消"):
-                QString(stitched?"长图    %1 × %2    ·    双击复制":"%1 × %2").arg(area.width()).arg(area.height());
+            const QString sizeText=picking&&!adjusting?QString(uiText("拖动框选截图区域    ·    Esc 取消","Drag to select    ·    Esc to cancel")):
+                QString(stitched?uiText("长图    %1 × %2    ·    双击复制","Long capture   %1 × %2   ·   Double-click to copy"):"%1 × %2").arg(area.width()).arg(area.height());
             int w=QFontMetrics(lvFont(13,600)).horizontalAdvance(sizeText)+26;
             int y=picking&&!adjusting?32:qRound(to.top())-38;
             if(y<3)y=to.bottom()+98<height()?qRound(to.bottom()+66):qRound(to.top()+9);
@@ -427,15 +427,15 @@ public:
 class DiscardDialog:public QDialog{
 public:
     DiscardDialog(QWidget *parent):QDialog(parent,Qt::Dialog|Qt::FramelessWindowHint|Qt::NoDropShadowWindowHint){
-        setWindowTitle("退出编辑");setFixedSize(424,212);setAttribute(Qt::WA_TranslucentBackground);
-        button(this,None,"继续编辑",Soft,{34,126,120,46},[this]{reject();});
-        button(this,None,"不保存",Soft,{162,126,99,46},[this]{done(2);});
-        button(this,None,"另存为",Filled,{269,126,121,46},[this]{accept();});
+        setWindowTitle(uiText("退出编辑","Close editor"));setFixedSize(424,212);setAttribute(Qt::WA_TranslucentBackground);
+        button(this,None,uiText("继续编辑","Keep editing"),Soft,{34,126,120,46},[this]{reject();});
+        button(this,None,uiText("不保存","Discard"),Soft,{162,126,99,46},[this]{done(2);});
+        button(this,None,uiText("另存为","Save as"),Filled,{269,126,121,46},[this]{accept();});
     }
     void paintEvent(QPaintEvent*)override{
         QPainter p(this);surface(p,rect(),24);
-        label(p,{37,31,335,38},"要保存编辑结果吗？",20,ink,600);
-        label(p,{37,72,350,30},"未保存的修改会丢失，原图片不受影响。",14,muted);
+        label(p,{37,31,335,38},uiText("要保存编辑结果吗？","Save your edits?"),20,ink,600);
+        label(p,{37,72,350,30},uiText("未保存的修改会丢失，原图片不受影响。","Unsaved edits will be lost. The original stays intact."),14,muted);
     }
 };
 
@@ -509,16 +509,16 @@ public:
     Editor(QWidget *parent,QString file,const QImage &img,QScreen *monitor=nullptr,QSettings *config=nullptr):
         QDialog(parent,Qt::Dialog|Qt::FramelessWindowHint|Qt::NoDropShadowWindowHint),path(file),
         editingPin(dynamic_cast<DesktopPin*>(parent)),prefs(config){
-        setWindowTitle("编辑图片");setAttribute(Qt::WA_TranslucentBackground);
+        setWindowTitle(uiText("编辑图片","Edit image"));setAttribute(Qt::WA_TranslucentBackground);
         canvas=new EditCanvas(this,img);
         if(editingPin){
-            setWindowTitle("再次编辑贴图");setWindowFlag(Qt::WindowStaysOnTopHint);
+            setWindowTitle(uiText("再次编辑贴图","Edit pin"));setWindowFlag(Qt::WindowStaysOnTopHint);
             canvas->history=editingPin->marks;
             canvas->saved=canvas->used=canvas->history.size();
             canvas->tool=SelectMark;
         }
         if(monitor){
-            setWindowTitle("屏幕截图");
+            setWindowTitle(uiText("屏幕截图","Screen capture"));
             setWindowFlag(Qt::WindowStaysOnTopHint);
             setScreen(monitor);
             setFixedSize(monitor->geometry().size());move(monitor->geometry().topLeft());
@@ -560,27 +560,27 @@ public:
             b->setCheckable(true);tools.addButton(b,int(g));b->setChecked(g==canvas->tool);
             new QShortcut(QKeySequence(key),this,[b]{b->click();});
         };
-        tool(SelectMark,"移动标注","V","   ·   Delete 删除");tool(Snip,"截图","C");
+        tool(SelectMark,uiText("移动标注","Move"),"V",uiText("   ·   Delete 删除","   ·   Delete to remove"));tool(Snip,uiText("截图","Crop"),"C");
         if(monitor){
-            longBtn=action(LongShot,"截长图","截长图   J   ·   向下滚动，Esc 完成",[this]{scrollCapture();});
+            longBtn=action(LongShot,uiText("截长图","Scrolling capture"),uiText("截长图   J   ·   向下滚动，Esc 完成","Scrolling capture   J   ·   Scroll down, Esc to finish"),[this]{scrollCapture();});
             new QShortcut(QKeySequence("J"),this,[this]{longBtn->click();});
         }
         divide();
-        tool(BoxTool,"矩形","R","   ·   Shift 正方形");tool(Oval,"圆形","O","   ·   Shift 正圆");
-        tool(PointerTool,"箭头","A","   ·   Shift 对齐");tool(LineMark,"直线","L","   ·   Shift 对齐");
-        tool(Pencil,"画笔","P");tool(Highlight,"荧光笔","H");
-        tool(TypeTool,"文本","T");tool(NumberMark,"连续编号","N");tool(Pixelate,"马赛克","M");
-        paletteKey=action(PaletteDot,"样式","颜色与大小   S",[this]{togglePanel();},6);
+        tool(BoxTool,uiText("矩形","Rectangle"),"R",uiText("   ·   Shift 正方形","   ·   Shift for square"));tool(Oval,uiText("圆形","Ellipse"),"O",uiText("   ·   Shift 正圆","   ·   Shift for circle"));
+        tool(PointerTool,uiText("箭头","Arrow"),"A",uiText("   ·   Shift 对齐","   ·   Shift to snap"));tool(LineMark,uiText("直线","Line"),"L",uiText("   ·   Shift 对齐","   ·   Shift to snap"));
+        tool(Pencil,uiText("画笔","Pen"),"P");tool(Highlight,uiText("荧光笔","Highlighter"),"H");
+        tool(TypeTool,uiText("文本","Text"),"T");tool(NumberMark,uiText("连续编号","Number"),"N");tool(Pixelate,uiText("马赛克","Pixelate"),"M");
+        paletteKey=action(PaletteDot,uiText("样式","Style"),uiText("颜色与大小   S","Color and size   S"),[this]{togglePanel();},6);
         divide();
-        back=action(BackStep,"撤销","撤销   Ctrl + Z",[this]{dismissPanel();canvas->undo();});
-        forward=action(ForwardStep,"重做","重做   Ctrl + Y",[this]{dismissPanel();canvas->redo();});
-        erase=action(RemoveMark,"删除","删除选中标注   Delete",[this]{canvas->removeSelected();});
+        back=action(BackStep,uiText("撤销","Undo"),uiText("撤销   Ctrl + Z","Undo   Ctrl + Z"),[this]{dismissPanel();canvas->undo();});
+        forward=action(ForwardStep,uiText("重做","Redo"),uiText("重做   Ctrl + Y","Redo   Ctrl + Y"),[this]{dismissPanel();canvas->redo();});
+        erase=action(RemoveMark,uiText("删除","Delete"),uiText("删除选中标注   Delete","Remove selected mark   Delete"),[this]{canvas->removeSelected();});
         divide();
-        pinBtn=action(Pin,editingPin?"更新贴图":"钉在桌面",editingPin?"更新贴图   Ctrl + P":"钉在桌面   Ctrl + P",[this]{pinSelection();});
-        action(Duplicate,"复制","复制并继续编辑   Ctrl + C",[this]{dismissPanel();copy();});
-        action(Export,"另存为","另存为 PNG   Ctrl + S",[this]{dismissPanel();save();});
-        action(Close,"退出","退出编辑   Esc",[this]{dismissPanel();reject();});
-        finish=action(Tick,editingPin?"应用修改":"完成",editingPin?"应用到原贴图   Enter":"复制并完成   Enter",[this]{complete();});
+        pinBtn=action(Pin,editingPin?uiText("更新贴图","Update pin"):uiText("钉在桌面","Pin to desktop"),editingPin?uiText("更新贴图   Ctrl + P","Update pin   Ctrl + P"):uiText("钉在桌面   Ctrl + P","Pin to desktop   Ctrl + P"),[this]{pinSelection();});
+        action(Duplicate,uiText("复制","Copy"),uiText("复制并继续编辑   Ctrl + C","Copy and keep editing   Ctrl + C"),[this]{dismissPanel();copy();});
+        action(Export,uiText("另存为","Save as"),uiText("另存为 PNG   Ctrl + S","Save as PNG   Ctrl + S"),[this]{dismissPanel();save();});
+        action(Close,uiText("退出","Quit"),uiText("退出编辑   Esc","Close editor   Esc"),[this]{dismissPanel();reject();});
+        finish=action(Tick,editingPin?uiText("应用修改","Apply changes"):uiText("完成","Done"),editingPin?uiText("应用到原贴图   Enter","Apply to pin   Enter"):uiText("复制并完成   Enter","Copy and finish   Enter"),[this]{complete();});
         bar->setFixedSize(cur+16,60);
         const QStringList shades={"#20212b","#ffffff","#ef4444","#f68625","#ffd232","#22ac70","#1681ff","#6747d6","#e64798"};
         for(int i=0;i<shades.size();++i){
@@ -592,13 +592,13 @@ public:
             });
         }
         for(int i=0;i<3;++i){
-            auto b=new ArrowChoice(panel,ArrowKind(i),QStringList{"单向","双向","细尾粗头"}.at(i));
+            auto b=new ArrowChoice(panel,ArrowKind(i),QStringList{uiText("单向","Single"),uiText("双向","Double"),uiText("细尾粗头","Tapered")}.at(i));
             b->setGeometry(22+85*i,80,80,43);arrowChoices.addButton(b,i);b->setChecked(i==0);
             connect(b,&QAbstractButton::clicked,this,[this,i]{canvas->arrow=ArrowKind(i);});
         }
         amount=new QLabel(panel);amount->setFont(lvFont(12,500));amount->setStyleSheet("color:#53469d");
         slider=new QSlider(Qt::Horizontal,panel);slider->setFocusPolicy(Qt::NoFocus);
-        slider->setAccessibleName("调整大小");slider->setCursor(Qt::PointingHandCursor);
+        slider->setAccessibleName(uiText("调整大小","Resize"));slider->setCursor(Qt::PointingHandCursor);
         slider->setStyleSheet("QSlider::groove:horizontal{height:5px;border-radius:2px;background:#dfdbee}"
             "QSlider::sub-page:horizontal{background:#7564d4;border-radius:2px}"
             "QSlider::handle:horizontal{width:15px;margin:-5px 0;border-radius:7px;background:#6353c8}");
@@ -664,10 +664,10 @@ public:
         else if(g==PointerTool){placePanel();panel->show();panel->raise();}
     }
     void showWeight(){
-        QString kind="线宽";
-        if(canvas->tool==TypeTool)kind="字号";
-        else if(canvas->tool==NumberMark)kind="直径";
-        else if(canvas->tool==Pixelate)kind="颗粒";
+        QString kind=uiText("线宽","Width");
+        if(canvas->tool==TypeTool)kind=uiText("字号","Font");
+        else if(canvas->tool==NumberMark)kind=uiText("直径","Size");
+        else if(canvas->tool==Pixelate)kind=uiText("颗粒","Block");
         amount->setText(kind+"  "+QString::number(canvas->weight())+" px");
     }
     void updateTools(){
@@ -713,19 +713,19 @@ public:
         dismissPanel();hideHint();canvas->textDelay.stop();
         const auto area=canvas->area;
         if(area.width()<80||area.height()<100){
-            tell("选区太小，请扩大后再截长图。",true);return;
+            tell(uiText("选区太小，请扩大后再截长图。","Enlarge the selection for scrolling capture."),true);return;
         }
         ScrollCapture scrolling(screen(),area,imageRect(),canvas->original.copy(area));
-        if(!scrolling.join.width()){tell("无法开始截长图，请缩小选区。",true);return;}
+        if(!scrolling.join.width()){tell(uiText("无法开始截长图，请缩小选区。","Select a smaller area for scrolling capture."),true);return;}
         const auto oldOpacity=windowOpacity();
         setWindowOpacity(0);setMask(QRegion(0,0,1,1));
         scrolling.exec();
         clearMask();setWindowOpacity(oldOpacity);raise();activateWindow();
         if(scrolling.join.height()==area.height()){
-            tell("未拼接到新内容，已保留原选区。请在框内缓慢向下滚动。");return;
+            tell(uiText("未拼接到新内容，已保留原选区。请在框内缓慢向下滚动。","No new content. Scroll slowly inside the selection."));return;
         }
         auto result=scrolling.join.result();
-        if(result.isNull()){tell("内存不足，已保留原选区。",true);return;}
+        if(result.isNull()){tell(uiText("内存不足，已保留原选区。","Low memory. Original selection kept."),true);return;}
         const double oldScale=canvas->ratio();
         canvas->history=visibleMarks();
         canvas->used=canvas->history.size();canvas->saved=0;
@@ -748,10 +748,10 @@ public:
     void pinSelection(){
         if(canvas->picking||canvas->adjusting||canvas->tracking)return;
         auto out=canvas->result();
-        if(out.isNull()){tell("贴图失败，请检查可用内存。",true);return;}
+        if(out.isNull()){tell(uiText("贴图失败，请检查可用内存。","Could not pin. Check available memory."),true);return;}
         auto visible=visibleMarks();
         QImage source=visible.isEmpty()?out:canvas->original.copy(canvas->area);
-        if(source.isNull()){tell("贴图失败，请检查可用内存。",true);return;}
+        if(source.isNull()){tell(uiText("贴图失败，请检查可用内存。","Could not pin. Check available memory."),true);return;}
         auto pin=editingPin;
         if(pin)pin->applyCrop(canvas->area,std::move(out));
         else{
@@ -772,10 +772,10 @@ public:
         QString text=notice;
         if(text.isEmpty()){
             text=QString("%1 × %2   ·   %3").arg(canvas->area.width()).arg(canvas->area.height()).arg(tools.checkedButton()->text());
-            if(editingPin)text+="   ·   Enter 更新贴图";
-            if(canvas->tool==SelectMark)text+=canvas->selected>=0?"   ·   Delete 删除":"   ·   拖动标注";
-            if(canvas->tool==Snip)text+="   ·   拖动框选";
-            if(canvas->tool==NumberMark)text+="   ·   单击添加";
+            if(editingPin)text+=uiText("   ·   Enter 更新贴图","   ·   Enter to update pin");
+            if(canvas->tool==SelectMark)text+=canvas->selected>=0?uiText("   ·   Delete 删除","   ·   Delete to remove"):uiText("   ·   拖动标注","   ·   Drag a mark");
+            if(canvas->tool==Snip)text+=uiText("   ·   拖动框选","   ·   Drag to crop");
+            if(canvas->tool==NumberMark)text+=uiText("   ·   单击添加","   ·   Click to add");
         }
         auto font=lvFont(12,500);
         text=QFontMetrics(font).elidedText(text,Qt::ElideMiddle,width()-50);
@@ -792,21 +792,21 @@ public:
     bool copy(){
         if(canvas->picking||canvas->adjusting||canvas->tracking)return false;
         auto out=canvas->result();
-        if(out.isNull()){tell("复制失败，请检查可用内存。",true);return false;}
+        if(out.isNull()){tell(uiText("复制失败，请检查可用内存。","Copy failed. Check available memory."),true);return false;}
         QApplication::clipboard()->setImage(out);
-        tell(QString("已复制到剪贴板   ·   %1 × %2 像素").arg(out.width()).arg(out.height()));return true;
+        tell(QString(uiText("已复制到剪贴板   ·   %1 × %2 像素","Copied   ·   %1 × %2 pixels")).arg(out.width()).arg(out.height()));return true;
     }
     bool saveTo(QString name){
         if(!name.endsWith(".png",Qt::CaseInsensitive))name+=".png";
         if(!path.isEmpty()&&QFileInfo(path)==QFileInfo(name)){
-            tell("为保留原图，请选择其他文件名。",true);return false;
+            tell(uiText("为保留原图，请选择其他文件名。","Use a different name to keep the original."),true);return false;
         }
         QSaveFile file(name);
-        if(!file.open(QIODevice::WriteOnly)){tell("无法写入，请选择其他位置。",true);return false;}
+        if(!file.open(QIODevice::WriteOnly)){tell(uiText("无法写入，请选择其他位置。","Cannot write here. Choose another location."),true);return false;}
         const auto out=canvas->result();
-        if(out.isNull()||!out.save(&file,"PNG")||!file.commit()){tell("保存失败，请检查空间和写入权限。",true);return false;}
+        if(out.isNull()||!out.save(&file,"PNG")||!file.commit()){tell(uiText("保存失败，请检查空间和写入权限。","Save failed. Check disk space and permissions."),true);return false;}
         canvas->saved=canvas->used;
-        tell("已保存   ·   "+QFileInfo(name).fileName());
+        tell(uiText("已保存   ·   ","Saved   ·   ")+QFileInfo(name).fileName());
         return true;
     }
     bool save(){
@@ -815,13 +815,12 @@ public:
         const auto folder=(canvas->desktop||editingPin||(prefs&&prefs->contains("capture/saveDirectory")))?
             QDir(saveDirectory(prefs)):f.dir();
         const auto proposed=folder.filePath(canvas->desktop||editingPin?screenshotName():
-            f.completeBaseName()+(canvas->area!=canvas->original.rect()?"-截图.png":"-编辑.png"));
-        QFileDialog d(this,"另存为 PNG",proposed,"PNG 图片 (*.png)");
-        d.setAcceptMode(QFileDialog::AcceptSave);d.setDefaultSuffix("png");
+            f.completeBaseName()+(canvas->area!=canvas->original.rect()?uiText("-截图.png","-crop.png"):uiText("-编辑.png","-edit.png")));
+        FilePicker d(this,FilePicker::SavePng,uiText("另存为 PNG","Save as PNG"),proposed);
         if(d.exec()!=QDialog::Accepted||d.selectedFiles().isEmpty())return false;
         auto name=d.selectedFiles().first();
         if(!name.endsWith(".png",Qt::CaseInsensitive)&&QFileInfo::exists(name+".png")){
-            tell("同名 PNG 已存在，请重新指定文件名。",true);return false;
+            tell(uiText("同名 PNG 已存在，请重新指定文件名。","A PNG with this name exists. Choose a new name."),true);return false;
         }
         return saveTo(name);
     }

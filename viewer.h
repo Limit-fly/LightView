@@ -43,26 +43,31 @@ public:
     double startZoom=0;
     explicit Viewer(QString config):QWidget(nullptr,Qt::Window|Qt::FramelessWindowHint|Qt::WindowMinimizeButtonHint|Qt::NoDropShadowWindowHint),
         prefs(config,QSettings::IniFormat),tray(qApp->windowIcon()) {
-        setWindowTitle("轻览 LightView");
+        setLanguage(prefs.value("ui/language",SystemLanguage).toInt());
+        onLanguageChanged(this,[this]{
+            qApp->setFont(lvFont(14));
+            updateTitle();
+            updateTrayTip();
+            update();
+        });
         setAttribute(Qt::WA_TranslucentBackground);setMouseTracking(true);setAcceptDrops(true);
-        tray.setToolTip("轻览  ·  LightView");
-        menu.add(Gear,"设置",19,[this]{settings();});
-        menu.add(Info,"关于",61,[this]{sheet(About);});
-        menu.add(Quit,"退出",117,[this]{exitNow();});
-        imageMenu.add(Info,"关于图片",19,[this]{details();});
-        imageMenu.add(Gear,"设置",61,[this]{settings();});
-        imageMenu.add(Pencil,"编辑",117,[this]{edit();});
+        menu.add(Gear,Caption("设置","Settings"),19,[this]{settings();});
+        menu.add(Info,Caption("关于","About"),61,[this]{sheet(About);});
+        menu.add(Quit,Caption("退出","Quit"),117,[this]{exitNow();});
+        imageMenu.add(Info,Caption("关于图片","Image info"),19,[this]{details();});
+        imageMenu.add(Gear,Caption("设置","Settings"),61,[this]{settings();});
+        imageMenu.add(Pencil,Caption("编辑","Edit"),117,[this]{edit();});
         connect(&tray,&QSystemTrayIcon::activated,this,[this](QSystemTrayIcon::ActivationReason reason){
             if(inDialog){if(auto w=QApplication::activeModalWidget()){w->raise();w->activateWindow();}return;}
             if(reason==QSystemTrayIcon::Context) menu.popup(QCursor::pos());
             else if(reason==QSystemTrayIcon::Trigger||reason==QSystemTrayIcon::DoubleClick)restore();
         });
         if(QSystemTrayIcon::isSystemTrayAvailable())tray.show();
-        closeBtn=button(this,Close,"关闭",OnImage,{},[this]{close();});
-        minus=button(this,Minus,"最小化",OnImage,{},[this]{showMinimized();});
-        openBtn=button(this,Folder,"打开图片",Filled,{},[this]{choose();});
-        prevBtn=button(this,Prev,"上一张",OnImage,{},[this]{step(-1);});
-        nextBtn=button(this,Next,"下一张",OnImage,{},[this]{step(1);});
+        closeBtn=button(this,Close,Caption("关闭","Close"),OnImage,{},[this]{close();});
+        minus=button(this,Minus,Caption("最小化","Minimize"),OnImage,{},[this]{showMinimized();});
+        openBtn=button(this,Folder,Caption("打开图片","Open image"),Filled,{},[this]{choose();});
+        prevBtn=button(this,Prev,Caption("上一张","Previous"),OnImage,{},[this]{step(-1);});
+        nextBtn=button(this,Next,Caption("下一张","Next"),OnImage,{},[this]{step(1);});
         grip=new ResizeGrip(this);
         grip->resizeImage=[this](QSize wanted,bool done){
             if(picture.isNull())return;
@@ -94,14 +99,18 @@ public:
         updateTrayTip();
         if(!problem.isEmpty()){
             QTimer::singleShot(550,this,[this,problem]{
-                if(tray.isVisible())tray.showMessage("轻览 · 快捷键冲突",problem,QSystemTrayIcon::Warning,7000);
+                if(tray.isVisible())tray.showMessage(uiText("轻览 · 快捷键冲突","LightView · Shortcut conflict"),problem,QSystemTrayIcon::Warning,7000);
                 else settings();
             });
         }
 #endif
     }
+    void updateTitle(){
+        setWindowTitle(filePath.isEmpty()?uiText("轻览","LightView"):
+                       QFileInfo(filePath).fileName()+uiText("  ·  轻览","  ·  LightView"));
+    }
     void updateTrayTip(){
-        tray.setToolTip("轻览  ·  截图  "+captureKey.description());
+        tray.setToolTip(uiText("轻览  ·  截图  ","LightView  ·  Capture  ")+captureKey.description());
     }
     void startCapture(){
         if(inDialog||leaving||QApplication::activeModalWidget())return;
@@ -116,7 +125,7 @@ public:
         QImage frame=monitor->grabWindow(0).toImage();
 #endif
         if(frame.isNull()){
-            tray.showMessage("轻览","未能读取当前屏幕，请检查屏幕状态后重试。",QSystemTrayIcon::Warning);
+            tray.showMessage(uiText("轻览","LightView"),uiText("未能读取当前屏幕，请检查屏幕状态后重试。","Cannot capture this display. Check the screen and try again."),QSystemTrayIcon::Warning);
             return;
         }
         frame.setDevicePixelRatio(1);
@@ -175,22 +184,22 @@ public:
         d.folderButton->update();
     }
     void selectSaveDirectory(Sheet &d){
-        QFileDialog picker(&d,"选择默认保存位置",saveDirectory(&prefs));
-        picker.setFileMode(QFileDialog::Directory);
-        picker.setOption(QFileDialog::ShowDirsOnly);
+        SaveDirectoryPicker picker(&d,saveDirectory(&prefs));
+        constrain(&picker,d.geometry().center()-picker.rect().center(),d.screen());
         if(picker.exec()!=QDialog::Accepted||picker.selectedFiles().isEmpty())return;
         QFileInfo info(picker.selectedFiles().first());
         auto warn=[&](QString message){
-            Sheet error(Error,&d,message);error.setWindowTitle("无法设置保存位置");
+            Sheet error(Error,&d,message);error.setWindowTitle(uiText("无法设置保存位置","Cannot set save folder"));
+            new SettingsDrag(&error);
             constrain(&error,d.geometry().center()-error.rect().center(),d.screen());error.exec();
         };
-        if(!info.isDir()||!info.isWritable()){warn("请选择可写入的文件夹。");return;}
+        if(!info.isDir()||!info.isWritable()){warn(uiText("请选择可写入的文件夹。","Choose a writable folder."));return;}
         const auto old=prefs.value("capture/saveDirectory");
         prefs.setValue("capture/saveDirectory",info.absoluteFilePath());prefs.sync();
         if(prefs.status()!=QSettings::NoError){
             if(old.isValid())prefs.setValue("capture/saveDirectory",old);
             else prefs.remove("capture/saveDirectory");
-            warn("无法写入轻览配置，请检查文件权限。");return;
+            warn(uiText("无法写入轻览配置，请检查文件权限。","Cannot save settings. Check file permissions."));return;
         }
         showSaveDirectory(d);
     }
@@ -210,7 +219,15 @@ public:
         QScopedValueRollback<bool> guard(inDialog,true);
         const bool here=isVisible()&&!isMinimized();
         Sheet d(page,here?this:nullptr,msg,closeAction());
-        if(page==Settings)connect(&d.closeOptions,&QButtonGroup::idClicked,&d,[this](int id){saveCloseAction(id);});
+        if(page==Settings){
+            connect(&d.closeOptions,&QButtonGroup::idClicked,&d,[this](int id){saveCloseAction(id);});
+            connect(&d.languages,&QButtonGroup::idClicked,&d,[this,&d](int id){
+                prefs.setValue("ui/language",id);prefs.sync();
+                setLanguage(id);
+                d.keyButton->detail=captureKey.description();
+                d.keyButton->update();
+            });
+        }
         if(d.folderButton){
             showSaveDirectory(d);
             connect(d.folderButton,&QAbstractButton::clicked,&d,[this,&d]{selectSaveDirectory(d);});
@@ -254,27 +271,28 @@ public:
         QString file;
         {
             QScopedValueRollback<bool> guard(inDialog,true);
-            file=QFileDialog::getOpenFileName(this,"打开图片",filePath.isEmpty()?QStandardPaths::writableLocation(QStandardPaths::PicturesLocation):QFileInfo(filePath).absolutePath(),
-                        "图片文件 ("+formats().join(" ")+");;所有文件 (*)");
+            FilePicker picker(this,FilePicker::OpenImage,uiText("打开图片","Open image"),filePath.isEmpty()?QStandardPaths::writableLocation(QStandardPaths::PicturesLocation):QFileInfo(filePath).absolutePath(),
+                        uiText("图片文件 (","Images (")+formats().join(" ")+uiText(");;所有文件 (*)",");;All files (*)"));
+            if(picker.exec()==QDialog::Accepted)file=picker.selectedFiles().value(0);
         }
         if(!file.isEmpty())load(file);
     }
     bool load(const QString &path,bool keepCenter=true,bool stepping=false){
         QFileInfo fi(path);
-        if(!fi.isFile()){if(!stepping)sheet(Error,"找不到这个文件，请确认文件位置。");return false;}
+        if(!fi.isFile()){if(!stepping)sheet(Error,uiText("找不到这个文件，请确认文件位置。","File not found. Check the path and try again."));return false;}
         QImageReader reader(fi.absoluteFilePath());
         reader.setAutoTransform(true);
         auto fmt=reader.format().toUpper();
         QImage next=reader.read();
         if(next.isNull()){
             if(stepping)return false;
-            sheet(Error,"无法读取“"+QFontMetrics(lvFont(14)).elidedText(fi.fileName(),Qt::ElideMiddle,245)+"”。\n请检查图片格式、大小或文件是否损坏。");return false;
+            sheet(Error,uiText("无法读取“","Cannot read “")+QFontMetrics(lvFont(14)).elidedText(fi.fileName(),Qt::ElideMiddle,245)+uiText("”。\n请检查图片格式、大小或文件是否损坏。","”.\nCheck the file format, size or integrity."));return false;
         }
         picture=next;picture.setDevicePixelRatio(1.);
         format=QString::fromLatin1(fmt);filePath=fi.absoluteFilePath();
         if(stepping)updateArrows();
         else scanFolder();
-        setWindowTitle(fi.fileName()+"  ·  轻览");
+        updateTitle();
         resizeEdges={};dragging=panning=false;
         if(stepping&&customFrame){reset();return true;}
         customFrame=false;
@@ -483,9 +501,9 @@ public:
         if(picture.isNull()){
             surface(p,rect(),28);
             qApp->windowIcon().paint(&p,QRect(width()/2-38,46,76,76));
-            label(p,{0,129,width(),41},"轻览",27,ink,700,Qt::AlignCenter);
-            label(p,{0,171,width(),29},"拖入图片，或从电脑中选择",15,muted,400,Qt::AlignCenter);
-            label(p,{0,283,width(),29},"Ctrl + O  打开图片     ·     支持 PNG、JPEG、WebP 等",12,muted,400,Qt::AlignCenter);
+            label(p,{0,129,width(),41},uiText("轻览","LightView"),27,ink,700,Qt::AlignCenter);
+            label(p,{0,171,width(),29},uiText("拖入图片，或从电脑中选择","Drop an image here or browse your files"),15,muted,400,Qt::AlignCenter);
+            label(p,{0,283,width(),29},uiText("Ctrl + O  打开图片     ·     支持 PNG、JPEG、WebP 等","Ctrl + O to open     ·     PNG, JPEG, WebP and more"),12,muted,400,Qt::AlignCenter);
         }else{
             // A fully transparent pixel is click-through on Windows layered
             // windows. Keep even the empty margins and PNG edges draggable.

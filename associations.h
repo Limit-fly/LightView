@@ -24,7 +24,8 @@ inline bool isDefault(const QString &ext){
 }
 inline QString prog(const QString &ext){return "LightView.Image."+ext;}
 inline const QString caps="LightView/Capabilities/";
-inline const QString title="轻览 LightView";
+// Stable registry key used by previous versions, independent of the display name.
+inline const QString title=QStringLiteral("轻览 LightView");
 inline QStringList registered(QSettings &store){
     QStringList found;
     for(const auto &e:types())if(store.value(caps+"FileAssociations/."+e).toString()==prog(e))found<<e;
@@ -38,10 +39,10 @@ inline bool writeSelection(QSettings &store,const QStringList &selected,const QS
     const QString cmd=exe+" \"%1\"";
     const QString app="Classes/Applications/LightView.exe/";
     if(!selected.isEmpty()){
-        store.setValue(caps+"ApplicationName",title);
-        store.setValue(caps+"ApplicationDescription","用轻览查看本地图片");
+        store.setValue(caps+"ApplicationName",uiText("轻览","LightView"));
+        store.setValue(caps+"ApplicationDescription",uiText("用轻览查看本地图片","Open local images with LightView"));
         store.setValue(caps+"ApplicationIcon",exe+",0");
-        store.setValue(app+"FriendlyAppName",title);
+        store.setValue(app+"FriendlyAppName",uiText("轻览","LightView"));
         store.setValue(app+"shell/open/command/.",cmd);
         store.setValue(app+"DefaultIcon/.",exe+",0");
     }
@@ -51,10 +52,10 @@ inline bool writeSelection(QSettings &store,const QStringList &selected,const QS
         const QString open="Classes/."+ext+"/OpenWithProgids/"+id;
         const QString supported=app+"SupportedTypes/."+ext;
         if(selected.contains(ext)){
-            store.setValue(base+".","轻览 "+ext.toUpper()+" 图片");
+            store.setValue(base+".",uiText("轻览 ","LightView ")+ext.toUpper()+uiText(" 图片"," image"));
             store.setValue(base+"DefaultIcon/.",exe+",0");
             store.setValue(base+"shell/open/command/.",cmd);
-            store.setValue(base+"Application/ApplicationName",title);
+            store.setValue(base+"Application/ApplicationName",uiText("轻览","LightView"));
             store.setValue(base+"Application/ApplicationIcon",exe+",0");
             store.setValue(supported,QStringLiteral(""));
             store.setValue(open,QStringLiteral(""));
@@ -109,13 +110,14 @@ public:
         QDialog(parent,Qt::Dialog|Qt::FramelessWindowHint|Qt::NoDropShadowWindowHint),
         registry(mockPath.isEmpty()?QStringLiteral("HKEY_CURRENT_USER\\Software"):mockPath,
                  mockPath.isEmpty()?QSettings::NativeFormat:QSettings::IniFormat){
-        setAttribute(Qt::WA_TranslucentBackground);setWindowTitle("默认看图软件");
+        new SettingsDrag(this);
+        setAttribute(Qt::WA_TranslucentBackground);setWindowTitle(uiText("默认看图软件","Default image viewer"));
         registry.setFallbacksEnabled(false);
         const auto types=association::types();
         footer=124+48*((types.size()+3)/4);
         setFixedSize(516,footer+182);
-        button(this,Close,"关闭",Round,{451,29,36,36},[this]{reject();});
-        selectButton=button(this,None,"全选",Soft,{386,77,94,36},[this]{
+        button(this,Close,uiText("关闭","Close"),Round,{451,29,36,36},[this]{reject();});
+        selectButton=button(this,None,uiText("全选","Select all"),Soft,{386,77,94,36},[this]{
             bool select=!allChecked();
             for(auto b:options)if(!b->active)b->setChecked(select);
             edited();
@@ -127,8 +129,8 @@ public:
             b->setChecked(old.contains(types[i]));
             connect(b,&QAbstractButton::clicked,this,[this]{edited();});
         }
-        button(this,None,"完成",Soft,{213,footer+100,116,46},[this]{accept();});
-        applyButton=button(this,Tick,"应用",Filled,{340,footer+100,140,46},[this]{apply();});
+        button(this,None,uiText("完成","Done"),Soft,{213,footer+100,116,46},[this]{accept();});
+        applyButton=button(this,Tick,uiText("应用","Apply"),Filled,{340,footer+100,140,46},[this]{apply();});
         refresh();
     }
     QStringList selected()const{
@@ -138,7 +140,7 @@ public:
     }
     bool allChecked()const{return selected().size()==options.size();}
     void sync(){
-        selectButton->setText(allChecked()?"取消全选":"全选");
+        selectButton->setText(allChecked()?uiText("取消全选","Clear all"):uiText("全选","Select all"));
         bool enabled=!selected().isEmpty()||!association::registered(registry).isEmpty();
         applyButton->setEnabled(enabled);applyButton->setCursor(enabled?Qt::PointingHandCursor:Qt::ArrowCursor);
         update();
@@ -149,7 +151,7 @@ public:
             b->active=query(b->text());
             if(b->active)b->setChecked(true);
             b->setEnabled(!b->active);b->setCursor(b->active?Qt::ArrowCursor:Qt::PointingHandCursor);
-            b->setAccessibleDescription(b->active?"已是默认应用":"");
+            b->setAccessibleDescription(b->active?uiText("已是默认应用","Already the default"):"");
             b->update();
         }
         sync();
@@ -158,15 +160,15 @@ public:
         refresh();
         auto list=selected();
         failure=!association::writeSelection(registry,list,QCoreApplication::applicationFilePath());
-        if(failure){status="无法注册所选格式，请检查当前账户的写入权限。";update();return;}
+        if(failure){status=uiText("无法注册所选格式，请检查当前账户的写入权限。","Could not register formats. Check write permissions.");update();return;}
         if(registry.format()==QSettings::NativeFormat)
             SHChangeNotify(SHCNE_ASSOCCHANGED,SHCNF_IDLIST,nullptr,nullptr);
-        if(list.isEmpty())status="已清除待设置的格式。";
+        if(list.isEmpty())status=uiText("已清除待设置的格式。","Pending format selections cleared.");
         else {
             bool pending=false;
             for(auto b:options)pending|=b->isChecked()&&!b->active;
             if(pending&&!launch()){
-                failure=true;status="未能打开系统设置，请手动前往 Windows 的「默认应用」。";
+                failure=true;status=uiText("未能打开系统设置，请手动前往 Windows 的「默认应用」。","Open Default apps in Windows Settings manually.");
             }else status.clear();
         }
         sync();
@@ -180,12 +182,12 @@ public:
         box(p,{36,30,40,40},14,lilac);lvIcon(p,Photo,{56,50},22,purple);
         label(p,{89,29,340,41},windowTitle(),21,ink,600);
         int active=0;for(auto b:options)if(b->active)++active;
-        label(p,{38,77,174,36},QString("图片格式   ·   已选 %1 项").arg(selected().size()),14,ink,500);
-        label(p,{215,77,165,36},QString("绿色为已默认 (%1)").arg(active),13,QColor("#167158"));
+        label(p,{38,77,174,36},QString(uiText("图片格式   ·   已选 %1 项","Formats   ·   %1 selected")).arg(selected().size()),14,ink,500);
+        label(p,{215,77,165,36},QString(uiText("绿色为已默认 (%1)","Green = default (%1)")).arg(active),13,QColor("#167158"));
         box(p,{36,qreal(footer+8),444,76},15,pale);
-        const QString info=association::windows11()?"在系统设置中，逐项选择「轻览 LightView」。":"在「默认应用」中选「按应用设置默认值」→「轻览」→「管理」。";
+        const QString info=association::windows11()?uiText("在系统设置中，逐项选择「轻览」。","Choose LightView for each file type in Windows Settings."):uiText("在「默认应用」中选「按应用设置默认值」→「轻览」→「管理」。","Default apps → Set defaults by app → LightView → Manage");
         QString instruction=status;
-        if(instruction.isEmpty())instruction=active>0&&active==selected().size()?"所选格式均已默认使用轻览。":"点击「应用」后，在 Windows 中确认所选格式。";
+        if(instruction.isEmpty())instruction=active>0&&active==selected().size()?uiText("所选格式均已默认使用轻览。","LightView is the default for all selected formats."):uiText("点击「应用」后，在 Windows 中确认所选格式。","Click Apply, then confirm the formats in Windows.");
         label(p,{50,footer+17,418,25},instruction,14,failure?danger:ink,500);
         label(p,{50,footer+43,418,25},info,12,muted);
     }

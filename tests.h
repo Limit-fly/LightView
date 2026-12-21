@@ -318,19 +318,96 @@ static void checkScrolling(QApplication &app,QTemporaryDir &temp){
     editor.accept();
     qInfo()<<"PASS long capture: fixed header/footer, overlap, idle frames, reverse, jump, recovery, Esc, marks and PNG";
 }
+static void checkSettingsDrag(QDialog &d,QWidget *target){
+    REQUIRE(target&&target->window()==&d&&d.isVisible());
+    const auto bounds=d.screen()->availableGeometry().adjusted(3,3,-3,-3);
+    auto parent=d.parentWidget();
+    const auto parentPos=parent?parent->pos():QPoint();
+    auto initial=d.pos();
+    const QPoint step(d.geometry().center().x()>bounds.center().x()?-18:18,
+                      d.geometry().center().y()>bounds.center().y()?-14:14);
+    const auto start=target->mapToGlobal(target==&d?QPoint(144,48):target->rect().center());
+    auto emitMouse=[](QWidget *receiver,QEvent::Type type,QPoint screenPos,Qt::MouseButton key){
+        QMouseEvent event(type,receiver->mapFromGlobal(screenPos),screenPos,
+                          type==QEvent::MouseMove?Qt::NoButton:key,
+                          type==QEvent::MouseButtonRelease?Qt::NoButton:key,Qt::NoModifier);
+        QApplication::sendEvent(receiver,&event);
+    };
+    if(target==&d){
+        emitMouse(target,QEvent::MouseButtonPress,start,Qt::RightButton);
+        emitMouse(target,QEvent::MouseMove,start+step,Qt::RightButton);
+        emitMouse(target,QEvent::MouseButtonRelease,start+step,Qt::RightButton);
+        REQUIRE(d.pos()==initial&&QWidget::mouseGrabber()!=&d);
+    }
+    emitMouse(target,QEvent::MouseButtonPress,start,Qt::LeftButton);
+    emitMouse(target,QEvent::MouseMove,start+QPoint(1,1),Qt::LeftButton);
+    REQUIRE(d.pos()==initial);
+    emitMouse(target,QEvent::MouseMove,start+step/2,Qt::LeftButton);
+    REQUIRE(QWidget::mouseGrabber()==&d);
+    emitMouse(&d,QEvent::MouseMove,start+step,Qt::LeftButton);
+    REQUIRE(d.pos()==initial+step);
+    emitMouse(&d,QEvent::MouseButtonRelease,start+step,Qt::LeftButton);
+    REQUIRE(QWidget::mouseGrabber()!=&d);
+    REQUIRE(!QApplication::activePopupWidget());
+    emitMouse(target,QEvent::MouseMove,start+2*step,Qt::NoButton);
+    REQUIRE(d.isVisible()&&d.pos()==initial+step&&(!parent||parent->pos()==parentPos));
+    d.move(initial);
+}
+static void checkSelectionGesture(QDialog &dialog,QWidget *field){
+    REQUIRE(field);
+    const auto original=dialog.pos();
+    const auto start=field->rect().center();
+    QTest::mousePress(field,Qt::LeftButton,Qt::NoModifier,start);
+    QMouseEvent move(QEvent::MouseMove,start+QPoint(22,0),field->mapToGlobal(start+QPoint(22,0)),
+                     Qt::NoButton,Qt::LeftButton,Qt::NoModifier);
+    QApplication::sendEvent(field,&move);
+    QTest::mouseRelease(field,Qt::LeftButton,Qt::NoModifier,start+QPoint(22,0));
+    REQUIRE(dialog.pos()==original&&QWidget::mouseGrabber()!=&dialog);
+}
+static QStringList displayedPlaces(QListView *side){
+    auto delegate=dynamic_cast<PlaceDelegate*>(side->itemDelegate());
+    REQUIRE(delegate);
+    QStringList results;
+    for(int i=0;i<side->model()->rowCount();++i){
+        QStyleOptionViewItem option;
+        delegate->initStyleOption(&option,side->model()->index(i,0));
+        results<<option.text;
+    }
+    return results;
+}
+static void checkPickerLabels(QFileDialog *picker){
+    auto side=picker->findChild<QListView*>("sidebar");
+    REQUIRE(side);
+    const auto places=displayedPlaces(side);
+    REQUIRE(places==(english?QStringList{"My Computer","Desktop","Pictures","Documents"}:QStringList{"我的电脑","桌面","图片","文档"}));
+    REQUIRE(picker->labelText(QFileDialog::LookIn)==(english?"Look in":"位置"));
+    REQUIRE(picker->labelText(QFileDialog::FileType)==(english?"Type":"类型"));
+}
 static void checkCapture(Viewer &v,QApplication &app,QTemporaryDir &temp){
     const auto destination=temp.filePath("贴图存档");
     REQUIRE(QDir().mkpath(destination));
+    v.prefs.setValue("capture/saveDirectory",temp.path());
     QTimer::singleShot(60,&v,[&]{
         auto s=dynamic_cast<Sheet*>(QApplication::activeModalWidget());
         REQUIRE(s&&s->folderButton);
+        checkSettingsDrag(*s,s);
+        checkSettingsDrag(*s,s->folderButton);
+        auto action=s->closeOptions.checkedId();
+        checkSettingsDrag(*s,s->closeOptions.button((action+1)%3));
+        REQUIRE(s->closeOptions.checkedId()==action);
         QTimer::singleShot(130,s,[&]{
             auto f=dynamic_cast<QFileDialog*>(QApplication::activeModalWidget());
-            REQUIRE(f&&f->fileMode()==QFileDialog::Directory);
+            REQUIRE(f&&f->fileMode()==QFileDialog::Directory&&f->testOption(QFileDialog::DontUseNativeDialog));
             auto entry=f->findChild<QLineEdit*>("fileNameEdit");REQUIRE(entry);
+            auto list=f->findChild<QListView*>("listView");REQUIRE(list);
+            const auto prev=f->selectedFiles();
+            checkSettingsDrag(*f,f);checkSelectionGesture(*f,entry);checkSelectionGesture(*f,list->viewport());
+            REQUIRE(f->selectedFiles()==prev);
+            snapshot(*f,"folder-picker");
             entry->setText(destination);
             REQUIRE(f->selectedFiles()==QStringList{destination});
-            f->QDialog::done(QDialog::Accepted);
+            static_cast<QDialog*>(f)->accept();
+            REQUIRE(f->result()==QDialog::Accepted);
         });
         s->folderButton->click();
         REQUIRE(saveDirectory(&v.prefs)==destination);
@@ -340,6 +417,18 @@ static void checkCapture(Viewer &v,QApplication &app,QTemporaryDir &temp){
     QSettings config(v.prefs.fileName(),QSettings::IniFormat);
     REQUIRE(saveDirectory(&config)==destination);
     qInfo()<<"PASS persistent default folder";
+    {
+        KeySettings keys(&v,v.captureKey);
+        constrain(&keys,v.screen()->availableGeometry().center()-keys.rect().center(),v.screen());
+        keys.show();app.processEvents();
+        auto original=keys.input->keySequence();
+        checkSettingsDrag(keys,&keys);
+        checkSelectionGesture(keys,keys.input->findChild<QLineEdit*>());
+        checkSettingsDrag(keys,keys.applyBtn);
+        REQUIRE(keys.input->keySequence()==original);
+        keys.reject();
+    }
+    qInfo()<<"PASS left drag in settings, right drag ignored, fields and file views keep selection gestures";
     REQUIRE(v.captureKey.current==QKeySequence("Ctrl+Shift+A"));
     const bool native=app.platformName()=="windows";
     if(native){
@@ -504,6 +593,9 @@ static void checkCapture(Viewer &v,QApplication &app,QTemporaryDir &temp){
         auto f=dynamic_cast<QFileDialog*>(QApplication::activeModalWidget());
         REQUIRE(f&&f->directory().absolutePath()==destination);
         auto entry=f->findChild<QLineEdit*>("fileNameEdit");REQUIRE(entry);
+        REQUIRE(f->windowTitle()==(english?"Save pin as PNG":"贴图另存为 PNG"));
+        snapshot(*f,english?"save-en":"save-zh");
+        checkPickerLabels(f);
         entry->setText(second);
         REQUIRE(f->selectedFiles()==QStringList{second});
         f->QDialog::done(QDialog::Accepted);
@@ -596,13 +688,79 @@ static QStringList makeFixtures(const QTemporaryDir &temp){
     }
     return paths;
 }
+static void checkLanguages(Viewer &v,QApplication &app,QTemporaryDir &temp){
+    const auto root=temp.filePath("样例 Sample");
+    REQUIRE(QDir().mkpath(root+"/Desktop"));
+    const auto saved=v.filePath;
+    const int initial=languageMode;
+    DesktopPin pin(QImage(24,24,QImage::Format_RGB32),QRect(10,10,24,24),v.screen());
+    QTimer::singleShot(50,&v,[&]{
+        auto d=dynamic_cast<Sheet*>(QApplication::activeModalWidget());
+        REQUIRE(d&&d->languages.checkedId()==initial);
+        const auto before=d->folderButton->detail;
+        QTest::mouseClick(d->languages.button(SystemLanguage),Qt::LeftButton);
+        REQUIRE(languageMode==SystemLanguage);
+        qInfo()<<"System language"<<QLocale::system().uiLanguages().value(0)<<qApp->applicationDisplayName();
+        for(int mode:{English,Chinese}){
+            QTest::mouseClick(d->languages.button(mode),Qt::LeftButton);
+            app.processEvents();
+            bool en=mode==English;
+            REQUIRE(english==en&&v.prefs.value("ui/language").toInt()==mode);
+            REQUIRE(d->windowTitle()==(en?"Settings":"设置"));
+            REQUIRE(d->folderButton->text()==(en?"Default save folder":"默认保存位置"));
+            REQUIRE(d->folderButton->detail==before);
+            REQUIRE(v.filePath==saved&&v.windowTitle()==QFileInfo(saved).fileName()+(en?"  ·  LightView":"  ·  轻览"));
+            REQUIRE(v.menu.items[2]->text()==(en?"Quit":"退出"));
+            REQUIRE(v.imageMenu.items[2]->text()==(en?"Edit":"编辑"));
+            REQUIRE(pin.menu.items[0]->text()==(en?"Save":"保存"));
+            REQUIRE(v.openBtn->accessibleName()==(en?"Open image":"打开图片"));
+            snapshot(*d,en?"settings-en":"settings-zh");
+            SaveDirectoryPicker picker(d,root);
+            picker.show();QTest::qWait(150);
+            auto side=picker.findChild<QListView*>("sidebar");
+            auto combo=picker.findChild<QComboBox*>("lookInCombo");
+            REQUIRE(side&&combo);
+            const auto places=displayedPlaces(side);
+            qInfo()<<"Places"<<places;
+            snapshot(picker,en?"folder-en":"folder-zh");
+            REQUIRE(places==(en?QStringList{"My Computer","Desktop","Pictures","Documents"}:QStringList{"我的电脑","桌面","图片","文档"}));
+            REQUIRE(picker.directory().absolutePath()==root);
+            REQUIRE(picker.sidebarUrls().value(1).toLocalFile()==QStandardPaths::writableLocation(QStandardPaths::DesktopLocation));
+            QTest::mouseClick(side->viewport(),Qt::LeftButton,Qt::NoModifier,side->visualRect(side->model()->index(0,0)).center());
+            QTest::qWait(80);
+            qInfo()<<"Computer label"<<combo->currentText();
+            REQUIRE(combo->currentText()==places[0]);
+            snapshot(*combo,en?"root-en":"root-zh");
+            picker.setDirectory(root+"/Desktop");
+            QTest::qWait(50);
+            REQUIRE(picker.directory().absolutePath()==root+"/Desktop");
+            picker.reject();
+        }
+        QTest::mouseClick(d->languages.button(initial),Qt::LeftButton);
+        d->reject();
+    });
+    v.settings();
+    REQUIRE(languageMode==initial);
+    QTimer::singleShot(150,&v,[&]{
+        auto picker=dynamic_cast<QFileDialog*>(QApplication::activeModalWidget());
+        REQUIRE(picker&&picker->windowTitle()==(english?"Open image":"打开图片"));
+        snapshot(*picker,english?"open-en":"open-zh");
+        checkPickerLabels(picker);
+        picker->reject();
+    });
+    v.choose();
+    REQUIRE(v.filePath==saved);
+    qInfo()<<"PASS bilingual settings, live menus, folder shortcuts, location bar and unchanged paths";
+}
 int runTests(QApplication &app,const QStringList &input){
-    QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
     QTemporaryDir temp;REQUIRE(temp.isValid());
-    const auto args=input.size()==1?makeFixtures(temp):input;
+    auto args=input;
+    const bool useEnglish=args.removeAll("--english")>0;
+    if(args.size()==1)args=makeFixtures(temp);
     REQUIRE(args.size()==4);
     const auto pref=temp.filePath("pref.ini");
     QSettings(pref,QSettings::IniFormat).setValue("display/pinned",true);
+    QSettings(pref,QSettings::IniFormat).setValue("ui/language",int(useEnglish?English:Chinese));
     Viewer v(pref);
     const bool native=app.platformName()=="windows";
     qInfo()<<"Platform"<<app.platformName()<<"tray available"<<QSystemTrayIcon::isSystemTrayAvailable();
@@ -610,6 +768,7 @@ int runTests(QApplication &app,const QStringList &input){
     REQUIRE(v.openBtn->isVisible()&&v.closeAction()==AskOnClose);
     REQUIRE(v.load(args.at(1)));app.processEvents();v.hoverTimer.stop();
     REQUIRE(v.picture.size()==QSize(7584,3752));
+    checkLanguages(v,app,temp);
     auto leave=[&]{QEvent ev(QEvent::Leave);QApplication::sendEvent(&v,&ev);};
     leave();const QRect corner(12,12,qMin(260,v.width()-120),56);
     const auto pixels=v.grab(corner).toImage();
@@ -658,6 +817,9 @@ int runTests(QApplication &app,const QStringList &input){
         f.query=[&](QString ext){return confirmed&&ext=="jpg";};
         f.launch=[&]{opened=true;return true;};
         f.show();app.processEvents();
+        constrain(&f,v.screen()->availableGeometry().center()-f.rect().center(),v.screen());
+        checkSettingsDrag(f,&f);checkSettingsDrag(f,f.options.first());checkSettingsDrag(f,f.selectButton);
+        REQUIRE(!opened);
         REQUIRE(f.selected().isEmpty()&&!f.applyButton->isEnabled());
         QTest::mouseClick(f.selectButton,Qt::LeftButton);REQUIRE(f.allChecked());
         QTest::mouseClick(f.selectButton,Qt::LeftButton);REQUIRE(f.selected().isEmpty());
@@ -700,8 +862,8 @@ int runTests(QApplication &app,const QStringList &input){
         v.settings();REQUIRE(v.closeAction()==to);
     };
     changeClose(AskOnClose,ExitApp);changeClose(ExitApp,ToTray);changeClose(ToTray,AskOnClose);
-    choose(Settings,"关闭","settings");v.settings();leave();
-    choose(About,"知道了","about");v.sheet(About);
+    choose(Settings,uiText("关闭","Close"),"settings");v.settings();leave();
+    choose(About,uiText("知道了","OK"),"about");v.sheet(About);
     v.menu.popup(v.geometry().center());app.processEvents();snapshot(v.menu,"tray");REQUIRE(v.menu.items.size()==3);v.menu.hide();
     REQUIRE(v.load(args.at(2)));app.processEvents();REQUIRE(v.picture.size()==QSize(1840,2904));
     v.syncHover(v.rect().center());snapshot(v,"portrait");
@@ -717,15 +879,15 @@ int runTests(QApplication &app,const QStringList &input){
     v.edit();
     v.setZoom(1,v.rect().center());REQUIRE(v.zoom==1);v.reset();
     REQUIRE(v.load(args.at(3)));REQUIRE(v.picture.size()==QSize(7680,3464));
-    choose(Error,"知道了","error");REQUIRE(!v.load(temp.filePath("missing")));
+    choose(Error,uiText("知道了","OK"),"error");REQUIRE(!v.load(temp.filePath("missing")));
     v.syncHover(v.rect().center());QTest::mouseClick(v.minus,Qt::LeftButton);app.processEvents();REQUIRE(v.isMinimized());
     v.restore();app.processEvents();v.syncHover(v.rect().center());
-    choose(Confirm,"关闭","cancel",true);QTest::mouseClick(v.closeBtn,Qt::LeftButton);
+    choose(Confirm,uiText("关闭","Close"),"cancel",true);QTest::mouseClick(v.closeBtn,Qt::LeftButton);
     REQUIRE(v.isVisible()&&v.closeAction()==AskOnClose);
-    choose(Confirm,"隐藏到托盘","confirm");v.close();app.processEvents();
+    choose(Confirm,uiText("隐藏到托盘","Hide to tray"),"confirm");v.close();app.processEvents();
     REQUIRE(v.closeAction()==AskOnClose);
     v.restore();app.processEvents();
-    choose(Confirm,"隐藏到托盘","remember",true);v.close();app.processEvents();
+    choose(Confirm,uiText("隐藏到托盘","Hide to tray"),"remember",true);v.close();app.processEvents();
     REQUIRE(v.closeAction()==ToTray);
     REQUIRE(QSettings(pref,QSettings::IniFormat).value("window/closeAction").toString()=="tray");
     v.restore();app.processEvents();v.close();app.processEvents();
@@ -735,12 +897,13 @@ int runTests(QApplication &app,const QStringList &input){
     checkScrolling(app,temp);
     changeClose(ToTray,AskOnClose);REQUIRE(!v.isVisible()||v.isMinimized());
     v.tray.activated(QSystemTrayIcon::Trigger);app.processEvents();REQUIRE(v.isVisible()&&!v.isMinimized());
-    choose(Confirm,"关闭","ask-again");v.close();REQUIRE(v.isVisible());
+    choose(Confirm,uiText("关闭","Close"),"ask-again");v.close();REQUIRE(v.isVisible());
     v.tray.activated(QSystemTrayIcon::Context);app.processEvents();REQUIRE(v.menu.isVisible());
     QTest::mouseClick(v.menu.items.at(2),Qt::LeftButton);app.processEvents();REQUIRE(v.leaving&&!v.tray.isVisible());
+    QSettings(temp.filePath("other.ini"),QSettings::IniFormat).setValue("ui/language",int(useEnglish?English:Chinese));
     Viewer second(temp.filePath("other.ini"));second.show();app.processEvents();
-    choose(Confirm,"退出软件","quit",true);second.close();REQUIRE(second.leaving&&!second.isVisible()&&!second.tray.isVisible());
-    Viewer reopened(temp.filePath("other.ini"));REQUIRE(reopened.closeAction()==ExitApp);
+    choose(Confirm,uiText("退出软件","Quit"),"quit",true);second.close();REQUIRE(second.leaving&&!second.isVisible()&&!second.tray.isVisible());
+    Viewer reopened(temp.filePath("other.ini"));REQUIRE(reopened.closeAction()==ExitApp&&english==useEnglish);
     reopened.show();app.processEvents();reopened.close();
     REQUIRE(reopened.leaving&&!reopened.isVisible()&&!reopened.tray.isVisible());
     qInfo()<<"PASS cancel, unchecked, remembered tray, reset to ask, remembered exit after reopen";
