@@ -34,6 +34,26 @@ static void checkPreviews(Viewer &v,const QTemporaryDir &temp){
     auto &panel=v.previews;
     REQUIRE(!panel.isVisible()&&v.previewBtn->isVisible()&&!v.previewBtn->isChecked());
     REQUIRE(v.previewBtn->toolTip()==uiText("显示预览","Show previews"));
+    auto enter=[](QWidget *w,QPoint pt){
+        QEnterEvent ev(pt,w->mapTo(w->window(),pt),w->mapToGlobal(pt));
+        QApplication::sendEvent(w,&ev);
+    };
+    auto leave=[](QWidget *w){QEvent ev(QEvent::Leave);QApplication::sendEvent(w,&ev);};
+    auto hoverButton=[&]{
+        v.syncHover(v.previewBtn->geometry().center());
+        enter(v.previewBtn,v.previewBtn->rect().center());
+        REQUIRE(v.previewHint&&v.previewBtn->x()>v.width()/2);
+        REQUIRE(v.previewBtn->geometry().right()+7==v.minus->x());
+        REQUIRE(v.previewBtn->y()==v.closeBtn->y());
+        REQUIRE(QFontMetrics(lvFont(13,500)).horizontalAdvance(v.previewBtn->text())+34<=v.previewBtn->x());
+    };
+    leave(v.previewBtn);
+    const QRect hintArea(8,12,v.previewBtn->x()-16,v.previewBtn->height());
+    const auto plain=v.grab(hintArea).toImage();
+    hoverButton();
+    REQUIRE(v.grab(hintArea).toImage()!=plain);
+    snapshot(v,english?"show-en":"show-zh");
+    leave(v.previewBtn);REQUIRE(!v.previewHint&&v.grab(hintArea).toImage()==plain);
     auto toggle=[&]{v.syncHover(v.rect().center());QTest::mouseClick(v.previewBtn,Qt::LeftButton);};
     auto ready=[&](int i){
         for(int n=0;n<200&&panel.imageRect(i).isEmpty();++n)QTest::qWait(10);
@@ -49,6 +69,16 @@ static void checkPreviews(Viewer &v,const QTemporaryDir &temp){
     REQUIRE(panel.isVisible()&&panel.testAttribute(Qt::WA_TranslucentBackground));
     REQUIRE(panel.geometry().right()<=v.screen()->availableGeometry().right());
     REQUIRE(!panel.geometry().intersects(v.nextBtn->geometry().translated(v.pos())));
+    for(auto size:{QSize(280,156),QSize(600,408)}){
+        QRect bounds=rightEdge;
+        bounds.setLeft(bounds.right()+1-size.width());bounds.setHeight(size.height());
+        v.setGeometry(bounds);v.reset();hoverButton();
+        REQUIRE(v.geometry()==bounds&&panel.geometry().top()>v.y()+v.previewBtn->geometry().bottom());
+        for(auto b:{v.prevBtn,v.nextBtn,v.previewBtn,v.minus,v.closeBtn})
+            REQUIRE(!panel.geometry().intersects(b->geometry().translated(v.pos())));
+        REQUIRE(!panel.geometry().intersects(v.grip->geometry().translated(v.pos())));
+        leave(v.previewBtn);
+    }
     v.move(v.screen()->availableGeometry().center()-v.rect().center()-QPoint(70,0));
     aligned();
     REQUIRE(v.previewBtn->toolTip()==uiText("隐藏预览","Hide previews"));
@@ -58,15 +88,24 @@ static void checkPreviews(Viewer &v,const QTemporaryDir &temp){
     REQUIRE(panel.imageRect(2).width()<panel.imageRect(2).height());
     REQUIRE(panel.imageRect(0).bottom()<panel.imageRect(1).top());
     const int lang=languageMode;
+    hoverButton();
     setLanguage(english?Chinese:English);
     REQUIRE(v.previewBtn->accessibleName()==uiText("隐藏预览","Hide previews"));
+    REQUIRE(v.previewHint&&v.previewBtn->text()==uiText("隐藏预览","Hide previews"));
     REQUIRE(panel.windowTitle()==uiText("文件夹预览","Folder previews"));
     setLanguage(lang);
-    v.syncHover(v.rect().center());
+    hoverButton();
     QPixmap combined(v.width()+Previews::panelWidth+Previews::gap,v.height());
     combined.fill(Qt::transparent);
     {QPainter p(&combined);p.drawPixmap(0,0,v.grab());p.drawPixmap(v.width()+Previews::gap,0,panel.grab());}
     REQUIRE(combined.save(english?"preview-en.png":"preview-zh.png"));
+    leave(v.previewBtn);leave(&panel);
+    const auto noName=panel.grab().toImage();
+    enter(&panel,panel.imageRect(1).center());
+    REQUIRE(panel.grab().toImage()!=noName);
+    snapshot(panel,english?"name-en":"name-zh");
+    leave(&panel);REQUIRE(panel.grab().toImage()==noName);
+    qInfo()<<"PASS right-side preview hints, filename, language switch and minimum window";
     const double zoom=v.zoom;
     auto wheel=[&](QWidget &w,int ticks,int pixels=0){
         auto c=w.rect().center();
@@ -920,7 +959,7 @@ static void checkLanguages(Viewer &v,QApplication &app,QTemporaryDir &temp){
 static void checkStartupUpdates(Viewer &v){
     const QString zh="• 启动时自动检查新版本。\n• 支持稍后提醒或跳过指定版本。\n• 更新后自动恢复设置和桌面贴图。";
     const QString en="• Check for new versions at startup.\n• Remind me later or skip a specific release.\n• Restore settings and pins after updating.";
-    const QString version="1.10.9";
+    const QString version="1.10.10";
     int requests=0;
     QString offered=version;
     bool offline=false;
@@ -1011,7 +1050,7 @@ static void checkAutomaticUpdate(QTemporaryDir &temp){
     config.setValue("ui/language",int(mode));config.sync();
     const QByteArray payload(60000,'A');
     const auto hash=QCryptographicHash::hash(payload,QCryptographicHash::Sha256);
-    const QString version="1.10.9";
+    const QString version="1.10.10";
     const QString zh="• 更新包会在后台下载。\n• 可从托盘查看下载进度。\n• 校验完成后由你选择安装时间。";
     const QString en="• Downloads run in the background.\n• View progress from the tray.\n• Choose when to install after verification.";
     int checks=0,downloads=0,installs=0;
@@ -1095,7 +1134,7 @@ static void checkBackgroundDownload(Viewer &v,QTemporaryDir &temp){
     UpdateDialog::simulateRequest=[&](UpdateDialog &task,const QUrl &url){
         ++requests;
         if(task.state==UpdateDialog::Checking){
-            task.latest={"1.10.9",payload.size(),QCryptographicHash::hash(payload,QCryptographicHash::Sha256),{},{}};
+            task.latest={"1.10.10",payload.size(),QCryptographicHash::hash(payload,QCryptographicHash::Sha256),{},{}};
             task.setState(UpdateDialog::Available);
         }else{
             REQUIRE(url==task.latest.archive()&&task.state==UpdateDialog::Downloading);
@@ -1164,7 +1203,7 @@ static void checkBackgroundDownload(Viewer &v,QTemporaryDir &temp){
 }
 static void checkResume(QTemporaryDir &temp){
     const QByteArray bytes(80000,'x');
-    Release rel{"1.10.9",bytes.size(),QCryptographicHash::hash(bytes,QCryptographicHash::Sha256),{},{}};
+    Release rel{"1.10.10",bytes.size(),QCryptographicHash::hash(bytes,QCryptographicHash::Sha256),{},{}};
     const auto dir=temp.filePath("portable app/updates");
     const auto name="LightView-"+rel.version+"-"+QString::fromLatin1(rel.sha256.toHex())+".part";
     const auto part=dir+"/"+name;
@@ -1454,12 +1493,12 @@ int runTests(QApplication &app,const QStringList &input){
     // The standalone transfer windows temporarily own keyboard focus.
     v.raise();v.activateWindow();v.setFocus();QTest::qWait(120);
     auto leave=[&]{QEvent ev(QEvent::Leave);QApplication::sendEvent(&v,&ev);};
-    leave();const QRect corner(60,12,qMin(212,v.width()-172),56);
+    leave();const QRect corner(12,12,qMin(212,v.width()-172),56);
     const auto pixels=v.grab(corner).toImage();
     v.syncHover(v.rect().center());REQUIRE(v.closeBtn->isVisible()&&v.minus->isVisible()&&!v.openBtn->isVisible());
     REQUIRE(v.grab(corner).toImage()==pixels);
     REQUIRE(v.previewBtn->isVisible()&&!v.previews.isVisible());
-    qInfo()<<"PASS hover only shows the preview button in the top-left, no image details";
+    qInfo()<<"PASS hover leaves the upper left clear";
     snapshot(v,"hover");
     checkEditor(v,temp,app);
     v.activateWindow();v.setFocus();QTest::qWait(80);

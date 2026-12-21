@@ -1,4 +1,4 @@
-LightView 1.10.8 for Windows x64
+LightView 1.10.9 for Windows x64
 
 Getting started
   Extract the entire archive and run LightView.exe. Keep the libraries and plugin folders together.
@@ -41,7 +41,8 @@ Viewing
   The first image opens at about two thirds of the usable desktop width and height. Each new image
   fits the same window. Its size, position and controls stay fixed, even when switching folders.
   Drop an image into the window or press Ctrl + O. Left and Right browse the current folder.
-  Hover over the image and click Show previews in the upper left. Click again to hide previews.
+  Hover over the button just left of Minimize in the upper right to see Show previews or Hide previews.
+  Click to toggle the strip. Hover over a thumbnail to see its filename. Move away to hide the text.
   Scroll over the transparent strip on the right and click a thumbnail to open it. A purple outline
   marks the current image. The window keeps its size as you browse. The strip follows the arrow keys.
   Scroll to zoom around the pointer, double-click to zoom or fit, press 0 to fit or 1 for actual size.

@@ -96,7 +96,7 @@ try {
 
 ```powershell
 ./tests/upgrade.ps1 -Portable ./portable -Checks ./checks/staging/ViewerChecks.exe
-./checks/staging/ViewerChecks.exe --unpack-test ./LightView-win64.zip 1.10.8
+./checks/staging/ViewerChecks.exe --unpack-test ./LightView-win64.zip 1.10.9
 ```
 
 ## 发布更新

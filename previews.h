@@ -2,6 +2,18 @@
 #include "design.h"
 
 namespace ui {
+// Paint the hint in place so it never moves the controls or intercepts clicks.
+inline void previewCaption(QPainter &p,const QString &text,QRect area,bool alignRight=false){
+    const QFontMetrics metrics(lvFont(13,500));
+    const auto shown=metrics.elidedText(text,Qt::ElideMiddle,area.width()-18);
+    const int w=qMin(area.width(),metrics.horizontalAdvance(shown)+18);
+    const int space=area.width()-w;
+    const QRect r(area.left()+(alignRight?space:space/2),area.top(),w,area.height());
+    p.save();p.setRenderHint(QPainter::Antialiasing);
+    box(p,r,r.height()/2.,QColor(28,27,44,236),QColor(255,255,255,70));
+    label(p,r,shown,13,Qt::white,500,Qt::AlignCenter);
+    p.restore();
+}
 // A non-activating companion window keeps the image canvas and its zoom independent.
 class Previews final : public QWidget {
     QFutureWatcher<QImage> reader;
@@ -55,7 +67,7 @@ class Previews final : public QWidget {
     }
     void scrollTo(int y){
         offset=qBound(0,y,maximum());
-        hover(hit(mapFromGlobal(QCursor::pos())));
+        hover(underMouse()?hit(mapFromGlobal(QCursor::pos())):-1);
         request();update();
     }
 public:
@@ -74,7 +86,7 @@ public:
             const int i=std::exchange(reading,-1);
             if(readingGeneration==generation){
                 cache.insert(i,new QImage(reader.result()));
-                hover(hit(mapFromGlobal(QCursor::pos())));update();
+                hover(underMouse()?hit(mapFromGlobal(QCursor::pos())):-1);update();
             }
             request();
         });
@@ -112,6 +124,7 @@ public:
         remainder-=step;pressed=-1;
         scrollTo(offset-step);
     }
+    void enterEvent(QEnterEvent *e)override{hover(hit(e->position().toPoint()));}
     void mouseMoveEvent(QMouseEvent *e)override{hover(hit(e->pos()));}
     void leaveEvent(QEvent*)override{hover(-1);}
     void mousePressEvent(QMouseEvent *e)override{
@@ -140,6 +153,10 @@ public:
                 p.setPen(QPen(selected==i?purple:QColor("#a798ff"),2));
                 p.drawRoundedRect(ring,9,9);
             }
+        }
+        if(hovered>=0&&hovered<files.size()){
+            const int top=qBound(3,imageRect(hovered).bottom()-28,height()-29);
+            previewCaption(p,files.at(hovered),QRect(3,top,width()-6,26));
         }
     }
 };

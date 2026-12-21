@@ -35,7 +35,8 @@ public:
     QTimer updateNotice;
     Button *progressItem=nullptr;
     ResizeGrip *grip;
-    Button *minus,*closeBtn,*openBtn,*prevBtn,*nextBtn,*previewBtn;
+    Button *minus,*closeBtn,*openBtn,*prevBtn,*nextBtn,*previewBtn=nullptr;
+    bool previewHint=false;
     Previews previews{this};
     QFileSystemWatcher folderWatcher;
     QStringList neighbors;
@@ -110,6 +111,7 @@ public:
             syncPreviews();
         });
         previewBtn->setCheckable(true);
+        previewBtn->installEventFilter(this);
         onLanguageChanged(this,[this]{updatePreviewTitle();});
         previews.open=[this](int i){
             if(inDialog||i<0||i>=neighbors.size())return;
@@ -613,6 +615,17 @@ public:
     void updatePreviewTitle(){
         const QString title=previewBtn->isChecked()?uiText("隐藏预览","Hide previews"):uiText("显示预览","Show previews");
         previewBtn->setText(title);previewBtn->setAccessibleName(title);previewBtn->setToolTip(title);
+        if(previewHint)update();
+    }
+    bool eventFilter(QObject *obj,QEvent *e)override{
+        if(obj==previewBtn){
+            if(e->type()==QEvent::ToolTip)return true; // the inline caption is already visible
+            if(e->type()==QEvent::Enter||e->type()==QEvent::Leave||e->type()==QEvent::Hide){
+                previewHint=e->type()==QEvent::Enter;
+                update();
+            }
+        }
+        return QWidget::eventFilter(obj,e);
     }
     void syncPreviews(){
         if(!previewBtn->isChecked()||picture.isNull()||!isVisible()||isMinimized()||windowOpacity()==0){
@@ -623,9 +636,9 @@ public:
         const int outside=x()+width()+Previews::gap;
         const int right=screen()->availableGeometry().right()+1;
         const bool inside=outside+Previews::panelWidth>right;
-        const int w=inside?qMin(Previews::panelWidth,width()-166):Previews::panelWidth;
-        const int left=inside?qMin(x()+width()-104,right)-w:outside;
-        previews.setGeometry(left,y(),w,height());
+        const int inset=inside?previewBtn->geometry().bottom()+7:0;
+        const int left=inside?qMin(x()+width(),right)-64-Previews::panelWidth:outside;
+        previews.setGeometry(left,y()+inset,Previews::panelWidth,height()-inset);
         if(!previews.isVisible())previews.show();
     }
     void syncLayout(){
@@ -636,7 +649,7 @@ public:
         int y=empty?24:12;
         int x=width()-(empty?24:12)-d;
         closeBtn->setGeometry(x,y,d,d);minus->setGeometry(x-d-6,y,d,d);
-        previewBtn->setGeometry(12,12,d,d);
+        previewBtn->setGeometry(x-2*(d+6),y,d,d);
         const int side=height()<200?36:46;
         int top=qMax(74,(height()-side)/2);
         prevBtn->setGeometry(12,top,side,side);
@@ -777,6 +790,10 @@ public:
             }
             p.setRenderHint(QPainter::SmoothPixmapTransform,true);
             p.drawImage(imageBounds(),cache.isNull()?picture:cache);
+            if(previewHint&&previewBtn->isVisible()){
+                const QRect b=previewBtn->geometry();
+                previewCaption(p,previewBtn->text(),QRect(8,b.y()+(b.height()-28)/2,b.x()-16,28),true);
+            }
             if(hotEdges||(customFrame&&frameHover)){
                 p.setPen(QPen(QColor(182,174,243,165),1));
                 p.drawRect(rect().adjusted(0,0,-1,-1));
