@@ -469,6 +469,48 @@ static void checkCapture(Viewer &v,QApplication &app,QTemporaryDir &temp){
     auto screen=QGuiApplication::screenAt(QCursor::pos());if(!screen)screen=app.primaryScreen();
     v.testDesktop=QImage(screen->geometry().size()*2,QImage::Format_RGB32);
     v.testDesktop.fill(QColor("#e2e5f1"));
+    auto expectCapture=[&](bool fromTray){
+        auto before=QApplication::activeModalWidget();
+        REQUIRE(v.canCapture());
+        bool seen=false;
+        QTimer::singleShot(300,&v,[&]{
+            auto shot=dynamic_cast<Editor*>(QApplication::activeModalWidget());
+            REQUIRE(shot&&shot->canvas->desktop&&!v.menu.isVisible()&&!v.canCapture());
+            REQUIRE(!before||before->isVisible());
+            seen=true;
+            QTest::keyClick(shot,Qt::Key_Escape);
+        });
+        if(fromTray){
+            v.tray.activated(QSystemTrayIcon::Context);
+            REQUIRE(v.menu.isVisible());
+            snapshot(v.menu,english?"tray-en":"tray-zh");
+            QTest::mouseClick(v.menu.items.first(),Qt::LeftButton);
+        }else if(native)v.captureKey.postTestEvent();
+        else QTimer::singleShot(0,&v,&Viewer::startCapture);
+        QTest::qWait(400);
+        REQUIRE(seen&&QApplication::activeModalWidget()==before&&v.inDialog==(before!=nullptr));
+        REQUIRE(!v.isVisible()||v.isMinimized());
+    };
+    expectCapture(true);
+    QTimer::singleShot(80,&v,[&]{
+        auto settings=dynamic_cast<Sheet*>(QApplication::activeModalWidget());
+        REQUIRE(settings&&settings->page==Settings);
+        const auto pos=settings->pos();
+        expectCapture(false);
+        REQUIRE(settings->pos()==pos);
+        QTimer::singleShot(80,settings,[&]{
+            auto keys=dynamic_cast<KeySettings*>(QApplication::activeModalWidget());
+            REQUIRE(keys);
+            keys->input->setKeySequence(QKeySequence("Ctrl+Alt+Y"));
+            expectCapture(false);
+            REQUIRE(keys->input->keySequence()==QKeySequence("Ctrl+Alt+Y"));
+            keys->reject();
+        });
+        settings->keyButton->click();
+        settings->reject();
+    });
+    v.settings();
+    qInfo()<<"PASS capture from tray, hotkey over Settings and nested dialog, no reentry";
     {
         QPainter p(&v.testDesktop);p.setRenderHint(QPainter::Antialiasing);p.scale(2,2);
         auto center=QRect(QPoint(),screen->geometry().size()).center();
@@ -710,6 +752,14 @@ static void checkLanguages(Viewer &v,QApplication &app,QTemporaryDir &temp){
             REQUIRE(d->updateButton->text()==(en?"Check for updates":"检查更新"));
             REQUIRE(d->startupUpdates->text()==(en?"Check for updates on startup":"启动时自动检查更新"));
             REQUIRE(d->startupUpdates->isChecked());
+            REQUIRE(d->loginStartup->text()==(en?"Start in the tray when I sign in":"开机自动启动并隐藏到托盘"));
+            REQUIRE(!d->loginStartup->isChecked()&&!d->loginStartup->geometry().intersects(d->startupUpdates->geometry()));
+            REQUIRE(LoginStartup::command("C:/有 空格/LightView.exe")=="\"C:\\有 空格\\LightView.exe\" --tray");
+            QTest::mouseClick(d->loginStartup,Qt::LeftButton);
+            REQUIRE(d->loginStartup->isChecked()&&LoginStartup(v.prefs.fileName()).enabled());
+            snapshot(*d,en?"login-en":"login-zh");
+            QTest::mouseClick(d->loginStartup,Qt::LeftButton);
+            REQUIRE(!d->loginStartup->isChecked()&&!LoginStartup(v.prefs.fileName()).enabled());
             QTest::mouseClick(d->startupUpdates,Qt::LeftButton);
             REQUIRE(!v.startupChecksEnabled());
             QTest::mouseClick(d->startupUpdates,Qt::LeftButton);
@@ -717,7 +767,8 @@ static void checkLanguages(Viewer &v,QApplication &app,QTemporaryDir &temp){
             REQUIRE(d->folderButton->text()==(en?"Default save folder":"默认保存位置"));
             REQUIRE(d->folderButton->detail==before);
             REQUIRE(v.filePath==saved&&v.windowTitle()==QFileInfo(saved).fileName()+(en?"  ·  LightView":"  ·  轻览"));
-            REQUIRE(v.menu.items[2]->text()==(en?"Quit":"退出"));
+            REQUIRE(v.menu.items[0]->text()==(en?"Capture screen":"截图"));
+            REQUIRE(v.menu.items[3]->text()==(en?"Quit":"退出"));
             REQUIRE(v.imageMenu.items[2]->text()==(en?"Edit":"编辑"));
             REQUIRE(pin.menu.items[0]->text()==(en?"Save":"保存"));
             REQUIRE(v.openBtn->accessibleName()==(en?"Open image":"打开图片"));
@@ -762,7 +813,7 @@ static void checkLanguages(Viewer &v,QApplication &app,QTemporaryDir &temp){
 static void checkStartupUpdates(Viewer &v){
     const QString zh="• 启动时自动检查新版本。\n• 支持稍后提醒或跳过指定版本。\n• 更新后自动恢复设置和桌面贴图。";
     const QString en="• Check for new versions at startup.\n• Remind me later or skip a specific release.\n• Restore settings and pins after updating.";
-    const QString version="1.10.4";
+    const QString version="1.10.5";
     int requests=0;
     QString offered=version;
     bool offline=false;
@@ -899,6 +950,14 @@ static void startFixture(Viewer &viewer,const QStringList &args,bool restarting)
         }
         recordFixture(args[1]+(found?" restored":" missing"));
         QTimer::singleShot(100,qApp,[]{QCoreApplication::exit(0);});
+    }else if(args.value(1)==trayArgument){
+        REQUIRE(!viewer.isVisible()&&viewer.tray.isVisible());
+        recordFixture("tray ready");
+        QTimer::singleShot(3500,&viewer,[&viewer]{
+            REQUIRE(!viewer.isVisible()&&viewer.tray.isVisible());
+            recordFixture("still hidden");
+            QCoreApplication::exit(0);
+        });
     }else if(args.value(1)=="--fixture-race"){
         QTimer::singleShot(6500,qApp,[&viewer]{
             QCoreApplication::exit(viewer.picture.isNull()?12:0);
@@ -1053,7 +1112,7 @@ int runTests(QApplication &app,const QStringList &input){
     changeClose(AskOnClose,ExitApp);changeClose(ExitApp,ToTray);changeClose(ToTray,AskOnClose);
     choose(Settings,uiText("关闭","Close"),"settings");v.settings();leave();
     choose(About,uiText("知道了","OK"),"about");v.sheet(About);
-    v.menu.popup(v.geometry().center());app.processEvents();snapshot(v.menu,"tray");REQUIRE(v.menu.items.size()==3);v.menu.hide();
+    v.menu.popup(v.geometry().center());app.processEvents();snapshot(v.menu,"tray");REQUIRE(v.menu.items.size()==4);v.menu.hide();
     REQUIRE(v.load(args.at(2)));app.processEvents();REQUIRE(v.picture.size()==QSize(1840,2904));
     v.syncHover(v.rect().center());snapshot(v,"portrait");
     QTimer::singleShot(90,&v,[]{
@@ -1088,7 +1147,7 @@ int runTests(QApplication &app,const QStringList &input){
     v.tray.activated(QSystemTrayIcon::Trigger);app.processEvents();REQUIRE(v.isVisible()&&!v.isMinimized());
     choose(Confirm,uiText("关闭","Close"),"ask-again");v.close();REQUIRE(v.isVisible());
     v.tray.activated(QSystemTrayIcon::Context);app.processEvents();REQUIRE(v.menu.isVisible());
-    QTest::mouseClick(v.menu.items.at(2),Qt::LeftButton);app.processEvents();REQUIRE(v.leaving&&!v.tray.isVisible());
+    QTest::mouseClick(v.menu.items.last(),Qt::LeftButton);app.processEvents();REQUIRE(v.leaving&&!v.tray.isVisible());
     QSettings(temp.filePath("other.ini"),QSettings::IniFormat).setValue("ui/language",int(useEnglish?English:Chinese));
     Viewer second(temp.filePath("other.ini"));second.show();app.processEvents();
     choose(Confirm,uiText("退出软件","Quit"),"quit",true);second.close();REQUIRE(second.leaving&&!second.isVisible()&&!second.tray.isVisible());

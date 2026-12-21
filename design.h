@@ -126,15 +126,15 @@ public:
         }
         if(kind==LinkRow){
             box(p,r,17,h?lilac:pale);
-            lvIcon(p,mark,{28,31},22,purple);
+            lvIcon(p,mark,{28,height()/2.},22,purple);
             if(mark==Folder||mark==Snip){
-                label(p,{54,6,width()-90,25},text(),15,ink,600);
+                label(p,{54,3,width()-90,25},text(),15,ink,600);
                 const auto path=QFontMetrics(lvFont(12)).elidedText(detail,Qt::ElideMiddle,width()-100);
-                label(p,{54,31,width()-90,23},path,12,mark==Snip?(property("conflict").toBool()?danger:purple):muted);
+                label(p,{54,27,width()-90,23},path,12,mark==Snip?(property("conflict").toBool()?danger:purple):muted);
             }else{
-                label(p,{54,0,width()-90,62},text(),15,ink,600);
+                label(p,{54,0,width()-90,height()},text(),15,ink,600);
             }
-            lvIcon(p,Next,{width()-28.,31},18,muted);
+            lvIcon(p,Next,{width()-28.,height()/2.},18,muted);
             return;
         }
         if(kind==Choice){
@@ -337,7 +337,7 @@ public:
 class Sheet:public QDialog {
 public:
     Page page;QString message;
-    RememberChoice *remember=nullptr,*startupUpdates=nullptr;
+    RememberChoice *remember=nullptr,*startupUpdates=nullptr,*loginStartup=nullptr;
     QButtonGroup closeOptions,languages;
     Button *updateButton=nullptr,*formatButton=nullptr,*keyButton=nullptr,*folderButton=nullptr;
     Sheet(Page type,QWidget *parent,QString msg={},CloseAction action=AskOnClose):QDialog(parent,Qt::Dialog|Qt::FramelessWindowHint|Qt::NoDropShadowWindowHint),page(type),message(msg){
@@ -354,7 +354,9 @@ public:
             new SettingsDrag(this);
             updateButton=new Button(this,None,Caption("检查更新","Check for updates"),Soft,{188,29,153,36});
             startupUpdates=new RememberChoice(this,Caption("启动时自动检查更新","Check for updates on startup"));
-            startupUpdates->setGeometry(30,532,348,37);
+            startupUpdates->setGeometry(30,506,348,37);
+            loginStartup=new RememberChoice(this,Caption("开机自动启动并隐藏到托盘","Start in the tray when I sign in"));
+            loginStartup->setGeometry(30,545,348,37);
             onLanguageChanged(this,[this]{setWindowTitle(uiText("设置","Settings"));update();});
             auto options=[this](QButtonGroup &group,int y,int current,QList<Caption> names){
                 for(int i=0;i<names.size();++i){
@@ -365,9 +367,9 @@ public:
             options(closeOptions,114,action,{{"每次询问","Ask every time"},{"隐藏到托盘","Hide to tray"},{"退出软件","Quit"}});
             options(languages,229,languageMode,{{"跟随系统","System"},{"简体中文","Chinese"},{"英语","English"}});
             connect(&closeOptions,&QButtonGroup::idToggled,this,[this]{update();});
-            keyButton=new Button(this,Snip,Caption("截图快捷键","Capture shortcut"),LinkRow,{34,321,348,62});
-            folderButton=new Button(this,Folder,Caption("默认保存位置","Default save folder"),LinkRow,{34,391,348,62},QDir::toNativeSeparators(saveDirectory()));
-            formatButton=new Button(this,Photo,Caption("默认看图软件","Default image viewer"),LinkRow,{34,461,348,62});
+            keyButton=new Button(this,Snip,Caption("截图快捷键","Capture shortcut"),LinkRow,{34,318,348,55});
+            folderButton=new Button(this,Folder,Caption("默认保存位置","Default save folder"),LinkRow,{34,380,348,55},QDir::toNativeSeparators(saveDirectory()));
+            formatButton=new Button(this,Photo,Caption("默认看图软件","Default image viewer"),LinkRow,{34,442,348,55});
         } else if(page==About){
             new SettingsDrag(this);
             updateButton=new Button(this,None,Caption("检查更新","Check for updates"),Soft,{36,245,169,46});

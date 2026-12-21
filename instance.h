@@ -51,16 +51,22 @@ inline bool forwardOpen(const QString &id,const QString &input,int timeout,bool 
 enum class Startup { Primary, Forwarded, Busy };
 // The worker holds a second gate while the program files are being replaced.
 // Only the process it restarts may take the main lock during the handoff.
-inline Startup claimInstance(InstanceLock &lock,const QString &id,const QString &input,bool restarting){
+inline Startup claimInstance(InstanceLock &lock,const QString &id,const QString &input,bool restarting,bool trayOnly){
     InstanceLock gate(id+"-install");
     if(!lock.valid()||!gate.valid())return Startup::Busy;
     if(!restarting&&!gate.acquire(45000))return Startup::Busy;
     if(lock.acquire()){
         // LightView 1.10.1 and earlier only expose a local socket.
-        if(!restarting&&forwardOpen(id,input,150))return Startup::Forwarded;
+        if(trayOnly){
+            QLocalSocket legacy;
+            legacy.connectToServer(id);
+            if(legacy.waitForConnected(150))return Startup::Forwarded;
+        }else if(!restarting&&forwardOpen(id,input,150))return Startup::Forwarded;
         return Startup::Primary;
     }
     gate.release();
+    // A delayed sign-in launch must never raise an existing window.
+    if(trayOnly)return Startup::Forwarded;
     if(restarting)return Startup::Busy;
     QElapsedTimer elapsed;elapsed.start();
     do{

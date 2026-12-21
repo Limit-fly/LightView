@@ -6,7 +6,7 @@
 int main(int argc,char **argv){
     QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
     QApplication a(argc,argv);
-    a.setApplicationName("LightView");a.setApplicationVersion("1.10.3");
+    a.setApplicationName("LightView");a.setApplicationVersion("1.10.4");
     a.setWindowIcon(QIcon(":/app.png"));a.setQuitOnLastWindowClosed(false);
     a.setFont(ui::lvFont(14));
     const auto args=a.arguments();
@@ -23,12 +23,13 @@ int main(int argc,char **argv){
 
     const auto stage=ui::install::restartStage(args);
     const bool restarting=!stage.isEmpty();
-    QString input=!restarting&&args.size()>1?QFileInfo(args[1]).absoluteFilePath():QString();
+    const bool trayOnly=args.size()==2&&args[1]==ui::trayArgument;
+    QString input=!restarting&&!trayOnly&&args.size()>1?QFileInfo(args[1]).absoluteFilePath():QString();
 #ifdef LIGHTVIEW_CHECKS
     input=args.value(1)=="--fixture-race"?folder+"/测试 image.png":QString();
 #endif
     ui::InstanceLock lock(id);
-    auto role=ui::claimInstance(lock,id,input,restarting);
+    auto role=ui::claimInstance(lock,id,input,restarting,trayOnly);
     if(role!=ui::Startup::Primary)return role==ui::Startup::Forwarded?0:1;
     QLocalServer server;
     server.setSocketOptions(QLocalServer::UserAccessOption);
@@ -57,7 +58,7 @@ int main(int argc,char **argv){
     bool restored=true;
     if(restarting)restored=ui::restoreSession(viewer.prefs,stage,input);
     if(!input.isEmpty()&&(!restarting||QFileInfo(input).isFile()))viewer.load(input,false);
-    viewer.show();
+    if(!trayOnly)viewer.show();
     if(restarting){
         ui::install::acknowledge(stage,args[3].toUInt());
         const bool rolledBack=args[1]=="--update-rollback";

@@ -1,4 +1,4 @@
-LightView 1.10.3 for Windows x64
+LightView 1.10.4 for Windows x64
 
 Getting started
   Extract the entire archive and run LightView.exe. Keep the libraries and plugin folders together.
@@ -30,7 +30,15 @@ Viewing
   Right-click the image for Image info, Settings and Edit. Press Ctrl + E to edit.
   Animated images display a still frame.
 
+Starting in the tray
+  In Settings, select “Start in the tray when I sign in”. This option is off by default.
+  LightView will start without opening the viewer when you next sign in to Windows.
+  Clear the checkbox to turn it off. If you move the app, enable it again from the new location.
+  Click the tray icon to open the viewer or right-click it and choose Capture screen.
+
 Screen capture
+  The capture shortcut also works with Settings or its shortcut and folder dialogs open.
+  Finish or cancel the capture to return to your settings.
   Press Ctrl + Shift + A, including when LightView is in the system tray. If this shortcut is busy,
   LightView tries Ctrl + Shift + Alt + A and shows the active shortcut. Change it in Settings.
   Drag a selection. Drag an edge or corner to adjust it. Double-click inside it or press Enter to copy

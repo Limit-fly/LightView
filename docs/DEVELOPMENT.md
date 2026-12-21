@@ -23,6 +23,8 @@ Pop-Location
 
 若已有轻览在托盘运行，请先退出旧进程，以免命令唤回旧窗口。
 
+勾选开机自启后，`startup.h` 会在当前用户的 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 下写入 `LightView`，命令为带引号的程序完整路径加 `--tray`。登录启动只显示托盘图标。重复传入此参数不会激活已有窗口。手动启动和打开图片仍可唤回窗口。取消勾选时只移除本副本对应的启动项。测试使用临时 INI 文件隔离启动项，通过 `tests/upgrade.ps1` 验证单实例和静默启动。
+
 ## 运行测试
 
 ```powershell
@@ -93,7 +95,7 @@ try {
 
 ```powershell
 ./tests/upgrade.ps1 -Portable ./portable -Checks ./checks/staging/ViewerChecks.exe
-./checks/staging/ViewerChecks.exe --unpack-test ./LightView-win64.zip 1.10.3
+./checks/staging/ViewerChecks.exe --unpack-test ./LightView-win64.zip 1.10.4
 ```
 
 ## 发布更新

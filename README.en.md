@@ -22,6 +22,12 @@
 
 Before a manual upgrade, save any pins you need and quit the running version from the system tray. Launching another copy activates the existing window.
 
+## Start in the tray and capture the screen
+
+In **Settings**, select **Start in the tray when I sign in**. The next time you sign in to Windows, LightView runs in the tray with the viewer hidden. This option is off by default. Clear it to disable automatic startup. If you move the portable folder, enable it again from the new location.
+
+Right-click the tray icon and choose **Capture screen**, or use your capture shortcut. The shortcut also works while Settings is open. Finish or cancel the capture to return to Settings. Click the tray icon to open the viewer.
+
 ## One-click updates and a single viewer
 
 **Check for updates on startup** is on by default. Turn it off at the bottom of Settings. LightView checks GitHub once in the background and stays quiet if offline or up to date. Prompts wait until you finish capturing or editing.
@@ -37,7 +43,7 @@ Open Settings (**Ctrl + ,**) or About (**F1**) and select **Check for updates** 
 - Only one viewer runs per Windows user session. Opening LightView again brings the existing window forward. Files opened in Explorer go to that window.
 - **Upgrading from 1.10.1 or earlier** requires one manual installation. Save your pins, quit from the tray, extract the entire ZIP and start 1.10.2. Older builds do not include the installer.
 
-[1.10.3 release notes](docs/RELEASE-v1.10.3.md) · [1.10.2 release notes](docs/RELEASE-v1.10.2.md) · [1.10.1 release notes](docs/RELEASE-v1.10.1.md#lightview-1101--english) · [1.10.0 release notes](docs/RELEASE-v1.10.0.md#lightview-1100--english)
+[1.10.4 release notes](docs/RELEASE-v1.10.4.md) · [1.10.3 release notes](docs/RELEASE-v1.10.3.md) · [1.10.2 release notes](docs/RELEASE-v1.10.2.md) · [1.10.1 release notes](docs/RELEASE-v1.10.1.md#lightview-1101--english) · [1.10.0 release notes](docs/RELEASE-v1.10.0.md#lightview-1100--english)
 
 ## Viewing and language
 

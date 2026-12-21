@@ -6,6 +6,7 @@
 #include "editor.h"
 #include "session.h"
 #include "capturekey.h"
+#include "startup.h"
 
 namespace ui {
 inline QStringList formats(){
@@ -27,7 +28,7 @@ public:
     QImage testDesktop;
 #endif
     QSystemTrayIcon tray;
-    TrayMenu menu,imageMenu;
+    TrayMenu menu{4},imageMenu;
     ResizeGrip *grip;
     Button *minus,*closeBtn,*openBtn,*prevBtn,*nextBtn;
     QFileSystemWatcher folderWatcher;
@@ -56,9 +57,13 @@ public:
             update();
         });
         setAttribute(Qt::WA_TranslucentBackground);setMouseTracking(true);setAcceptDrops(true);
-        menu.add(Gear,Caption("设置","Settings"),19,[this]{settings();});
-        menu.add(Info,Caption("关于","About"),61,[this]{sheet(About);});
-        menu.add(Quit,Caption("退出","Quit"),117,[this]{exitNow();});
+        menu.add(Snip,Caption("截图","Capture screen"),19,[this]{
+            // Allow the desktop compositor to remove the popup before grabbing.
+            QTimer::singleShot(120,this,&Viewer::startCapture);
+        });
+        menu.add(Gear,Caption("设置","Settings"),61,[this]{settings();});
+        menu.add(Info,Caption("关于","About"),103,[this]{sheet(About);});
+        menu.add(Quit,Caption("退出","Quit"),159,[this]{exitNow();});
         imageMenu.add(Info,Caption("关于图片","Image info"),19,[this]{details();});
         imageMenu.add(Gear,Caption("设置","Settings"),61,[this]{settings();});
         imageMenu.add(Pencil,Caption("编辑","Edit"),117,[this]{edit();});
@@ -67,7 +72,8 @@ public:
             if(reason==QSystemTrayIcon::Context) menu.popup(QCursor::pos());
             else if(reason==QSystemTrayIcon::Trigger||reason==QSystemTrayIcon::DoubleClick)restore();
         });
-        if(QSystemTrayIcon::isSystemTrayAvailable())tray.show();
+        // Qt also registers a visible icon when Explorer finishes starting.
+        tray.show();
         closeBtn=button(this,Close,Caption("关闭","Close"),OnImage,{},[this]{close();});
         minus=button(this,Minus,Caption("最小化","Minimize"),OnImage,{},[this]{showMinimized();});
         openBtn=button(this,Folder,Caption("打开图片","Open image"),Filled,{},[this]{choose();});
@@ -117,8 +123,20 @@ public:
     void updateTrayTip(){
         tray.setToolTip(uiText("轻览  ·  截图  ","LightView  ·  Capture  ")+captureKey.description());
     }
+    bool canCapture()const{
+        if(leaving)return false;
+        auto modal=QApplication::activeModalWidget();
+        if(!modal)return !inDialog;
+        // Allow a nested screenshot above Settings, including its pickers.
+        // An editor or installer must never start a second capture.
+        for(auto w=modal;w;w=w->parentWidget()){
+            if(dynamic_cast<Editor*>(w)||dynamic_cast<UpdateDialog*>(w))return false;
+            if(auto d=dynamic_cast<Sheet*>(w);d&&d->page==Settings)return true;
+        }
+        return false;
+    }
     void startCapture(){
-        if(inDialog||leaving||QApplication::activeModalWidget())return;
+        if(!canCapture())return;
         QScopedValueRollback<bool> guard(inDialog,true);
         menu.hide();imageMenu.hide();
         QScreen *monitor=QGuiApplication::screenAt(QCursor::pos());
@@ -272,6 +290,16 @@ public:
         const bool here=isVisible()&&!isMinimized();
         Sheet d(page,here?this:nullptr,msg,closeAction());
         if(page==Settings){
+            d.loginStartup->setChecked(LoginStartup(prefs.fileName()).enabled());
+            connect(d.loginStartup,&QCheckBox::clicked,&d,[this,&d](bool enable){
+                if(LoginStartup(prefs.fileName()).setEnabled(enable))return;
+                d.loginStartup->setChecked(LoginStartup(prefs.fileName()).enabled());
+                Sheet error(Error,&d,uiText("请检查启动项权限和程序路径长度后重试。","Check startup permissions and the length of the app path, then try again."));
+                error.setWindowTitle(uiText("无法更改开机启动","Cannot change startup"));
+                new SettingsDrag(&error);
+                constrain(&error,d.geometry().center()-error.rect().center(),d.screen());
+                error.exec();
+            });
             d.startupUpdates->setChecked(startupChecksEnabled());
             connect(d.startupUpdates,&QCheckBox::toggled,&d,[this](bool enabled){
                 prefs.setValue("updates/checkOnStartup",enabled);prefs.sync();
