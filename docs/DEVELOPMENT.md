@@ -76,6 +76,7 @@ try {
 | [updater.h](../updater.h) | 手动查询 GitHub 正式版、下载、校验与错误提示 |
 | [viewer.h](../viewer.h) | 加载图片、同目录浏览、窗口边缘调整、缩放、托盘和配置 |
 | [previews.h](../previews.h) | 透明预览窗、滚轮与选图、按可见范围异步解码和缓存缩略图 |
+| [navigation.h](../navigation.h) | 相邻图片解码、文件变更检查、按窗口尺寸缩放和缓存上限 |
 | [design.h](../design.h) | 图标、圆角控件、菜单、设置与关闭弹窗 |
 | [imageinfo.h](../imageinfo.h) | 图片详情和等比缩放手柄 |
 | [editor.h](../editor.h) | 选区、悬浮工具条、编辑历史、复制和导出 |
@@ -87,6 +88,10 @@ try {
 | [tests.h](../tests.h) | 界面交互、文件读写、图像像素和回归测试 |
 
 ## 预览性能测试
+
+运行 `ViewerChecks.exe --navigation-benchmark` 测量大图切换。测试在临时目录生成 5 张 6000 × 4000 的 JPEG 和 PNG，交替使用按钮和键盘切换 8 次，每次切换前留出 1.2 秒预加载。分别记录输入处理返回和目标图就绪时间，不含桌面合成和显示器刷新。
+
+同目录浏览最多并行处理两个大图任务。相邻缓存的每个位置最多保留 256 MiB 的原始像素和适配图，超限时等用户选中后再按需加载。切换目录或隐藏窗口后丢弃旧任务结果。切换前检查文件大小和修改时间。预览条的缩略图缓存独立维护。
 
 运行 `ViewerChecks.exe --preview-benchmark`。程序在临时目录内生成 48 张交替排列的 3840 × 2160 PNG 和 JPEG 测试图，每屏显示 6 张。分别在打开主图后立即展开和等待 500 毫秒再展开，记录第一张、整屏、重新展开和预读 450 毫秒后滚动 3 行的缩略图数据就绪时间。结果以毫秒计，不包含桌面合成与显示器刷新。测试不依赖外部图片，也不以固定耗时判定通过。
 
@@ -102,7 +107,7 @@ try {
 
 ```powershell
 ./tests/upgrade.ps1 -Portable ./portable -Checks ./checks/staging/ViewerChecks.exe
-./checks/staging/ViewerChecks.exe --unpack-test ./LightView-win64.zip 1.10.10
+./checks/staging/ViewerChecks.exe --unpack-test ./LightView-win64.zip 1.10.11
 ```
 
 ## 发布更新

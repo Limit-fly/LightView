@@ -6,7 +6,7 @@
 int main(int argc,char **argv){
     QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
     QApplication a(argc,argv);
-    a.setApplicationName("LightView");a.setApplicationVersion("1.10.10");
+    a.setApplicationName("LightView");a.setApplicationVersion("1.10.11");
     a.setWindowIcon(QIcon(":/app.png"));a.setQuitOnLastWindowClosed(false);
     a.setFont(ui::lvFont(14));
     const auto args=a.arguments();

@@ -16,6 +16,8 @@
 
 ## Viewing area and folder previews
 
+LightView decodes the previous and next images in the background and prepares copies fitted to the viewer. Click either arrow or use the arrow keys to switch to a ready image immediately. When browsing faster than decoding, the last image stays visible until the requested one is ready. Hiding the viewer releases the neighboring images.
+
 The viewer starts at about two thirds of the usable desktop width and height. Images fit the window without changing its size, position or controls, even when opening files from another folder. Drag an edge or corner to resize. The lower-right grip preserves the current window proportions.
 
 Hover over the preview button just left of Minimize in the upper right. **Show previews** or **Hide previews** appears immediately. Click to toggle the transparent thumbnail strip on the right.
@@ -60,7 +62,7 @@ Starting with 1.10.5, the download window shows bytes transferred, total size, p
 - Only one viewer runs per Windows user session. Opening LightView again brings the existing window forward. Files opened in Explorer go to that window.
 - **Upgrading from 1.10.1 or earlier** requires one manual installation. Save your pins, quit from the tray, extract the entire ZIP and start 1.10.2. Older builds do not include the installer.
 
-[1.10.10 release notes](docs/RELEASE-v1.10.10.md) · [1.10.9 release notes](docs/RELEASE-v1.10.9.md) · [1.10.8 release notes](docs/RELEASE-v1.10.8.md) · [1.10.7 release notes](docs/RELEASE-v1.10.7.md) · [1.10.6 release notes](docs/RELEASE-v1.10.6.md) · [1.10.5 release notes](docs/RELEASE-v1.10.5.md) · [1.10.4 release notes](docs/RELEASE-v1.10.4.md) · [1.10.3 release notes](docs/RELEASE-v1.10.3.md) · [1.10.2 release notes](docs/RELEASE-v1.10.2.md) · [1.10.1 release notes](docs/RELEASE-v1.10.1.md#lightview-1101--english) · [1.10.0 release notes](docs/RELEASE-v1.10.0.md#lightview-1100--english)
+[1.10.11 release notes](docs/RELEASE-v1.10.11.md) · [1.10.10 release notes](docs/RELEASE-v1.10.10.md) · [1.10.9 release notes](docs/RELEASE-v1.10.9.md) · [1.10.8 release notes](docs/RELEASE-v1.10.8.md) · [1.10.7 release notes](docs/RELEASE-v1.10.7.md) · [1.10.6 release notes](docs/RELEASE-v1.10.6.md) · [1.10.5 release notes](docs/RELEASE-v1.10.5.md) · [1.10.4 release notes](docs/RELEASE-v1.10.4.md) · [1.10.3 release notes](docs/RELEASE-v1.10.3.md) · [1.10.2 release notes](docs/RELEASE-v1.10.2.md) · [1.10.1 release notes](docs/RELEASE-v1.10.1.md#lightview-1101--english) · [1.10.0 release notes](docs/RELEASE-v1.10.0.md#lightview-1100--english)
 
 ## Viewing and language
 

@@ -8,6 +8,7 @@
 #include "capturekey.h"
 #include "startup.h"
 #include "previews.h"
+#include "navigation.h"
 
 namespace ui {
 inline QStringList formats(){
@@ -42,6 +43,12 @@ public:
     QStringList neighbors;
     QString folder;
     int position=-1;
+    QHash<int,ImageFrame> nearby;
+    QSet<int> loading;
+    int navEpoch=0,workers=0,wanted=-1,stepDirection=0;
+    qint64 currentBytes=-1;
+    QDateTime currentModified;
+    QTimer fitTimer;
     QTimer hoverTimer;
     QString filePath,format;
     QImage picture,cache;
@@ -112,12 +119,12 @@ public:
         previewBtn->setCheckable(true);
         previewBtn->installEventFilter(this);
         onLanguageChanged(this,[this]{updatePreviewTitle();});
+        previews.loadingOriginal=[this](int i){return loading.contains(i);};
         previews.open=[this](int i){
-            if(inDialog||i<0||i>=neighbors.size())return;
-            if(!load(QDir(folder).filePath(neighbors.at(i)),true,true)){
-                neighbors.removeAt(i);updateArrows(true);
-            }
+            if(!inDialog)navigate(i,0);
         };
+        fitTimer.setSingleShot(true);
+        connect(&fitTimer,&QTimer::timeout,this,&Viewer::pumpNavigation);
         grip=new ResizeGrip(this);
         grip->resizeImage=[this](QSize initial,QSize wanted,bool done){
             if(picture.isNull())return;
@@ -133,7 +140,9 @@ public:
             resize(target);
             zoom=fit();pan={};refresh(!done);
         };
-        connect(&folderWatcher,&QFileSystemWatcher::directoryChanged,this,[this]{scanFolder();});
+        connect(&folderWatcher,&QFileSystemWatcher::directoryChanged,this,[this](const QString &dir){
+            if(dir==folder){scanFolder(true);pumpNavigation();}
+        });
         resize(510,358);syncLayout();
         connect(&hoverTimer,&QTimer::timeout,this,[this]{
             const auto pt=QCursor::pos();
@@ -517,24 +526,22 @@ public:
         }
         if(!file.isEmpty())load(file);
     }
-    bool load(const QString &path,bool keepCenter=true,bool stepping=false){
+    void useFrame(const QString &path,ImageFrame frame){
+        picture=std::move(frame.original);cache=std::move(frame.fitted);
+        format=std::move(frame.format);filePath=path;
+        currentBytes=frame.bytes;currentModified=frame.modified;
+        updateTitle();resizeEdges={};dragging=panning=false;
+    }
+    bool load(const QString &path,bool keepCenter=true){
         QFileInfo fi(path);
-        if(!fi.isFile()){if(!stepping)sheet(Error,uiText("找不到这个文件，请确认文件位置。","File not found. Check the path and try again."));return false;}
-        QImageReader reader(fi.absoluteFilePath());
-        reader.setAutoTransform(true);
-        auto fmt=reader.format().toUpper();
-        QImage next=reader.read();
-        if(next.isNull()){
-            if(stepping)return false;
+        if(!fi.isFile()){sheet(Error,uiText("找不到这个文件，请确认文件位置。","File not found. Check the path and try again."));return false;}
+        ImageFrame frame;frame.read(fi,false);
+        if(frame.original.isNull()){
             sheet(Error,uiText("无法读取“","Cannot read “")+QFontMetrics(lvFont(14)).elidedText(fi.fileName(),Qt::ElideMiddle,245)+uiText("”。\n请检查图片格式、大小或文件是否损坏。","”.\nCheck the file format, size or integrity."));return false;
         }
         const bool first=picture.isNull();
-        picture=next;picture.setDevicePixelRatio(1.);
-        format=QString::fromLatin1(fmt);filePath=fi.absoluteFilePath();
-        if(stepping)updateArrows();
-        else scanFolder();
-        updateTitle();
-        resizeEdges={};dragging=panning=false;
+        useFrame(fi.absoluteFilePath(),std::move(frame));
+        scanFolder();
         // Pick the canvas once. All later opens, including drops and forwarded
         // paths from Explorer, only fit the new pixels into the existing frame.
         if(first){
@@ -544,10 +551,27 @@ public:
             resize((area.size()*(2./3.)).expandedTo({280,156}));
             constrain(this,center-rect().center(),s);
         }
-        reset();return true;
+        reset();fitTimer.stop();pumpNavigation();return true;
     }
-    void scanFolder(){
+    void trimNeighbors(bool all=false){
+        for(auto it=nearby.begin();it!=nearby.end();){
+            if(!all&&qAbs(it.key()-position)==1){++it;continue;}
+            // Returning tens of megabytes to the OS can take a full frame.
+            // Drop the last reference off the input/paint thread, before
+            // running any more speculative reads.
+            if(it->original.sizeInBytes()+it->fitted.sizeInBytes()>=8*1024*1024)
+                QThreadPool::globalInstance()->start([retired=std::move(it.value())]()mutable{retired={};},3);
+            it=nearby.erase(it);
+        }
+    }
+    void clearNavigation(){
+        ++navEpoch;trimNeighbors(true);loading.clear();wanted=-1;fitTimer.stop();
+        // Running jobs still count towards the worker limit until they finish.
+    }
+    void scanFolder(bool preserveRequest=false){
         if(filePath.isEmpty())return;
+        const auto target=preserveRequest?neighbors.value(wanted):QString();
+        clearNavigation();
         QFileInfo current(filePath);
         folder=current.absolutePath();
         if(!folderWatcher.directories().contains(folder)){
@@ -562,24 +586,98 @@ public:
             int order=coll.compare(a,b);
             return order==0?a<b:order<0;
         });
+        if(!target.isEmpty())wanted=neighbors.indexOf(target);
         updateArrows(true);
+    }
+    void syncArrows(){
+        const int target=wanted>=0?wanted:position;
+        prevBtn->setEnabled(target>0);
+        nextBtn->setEnabled(target>=0&&target+1<neighbors.size());
+        for(auto b:{prevBtn,nextBtn})b->setCursor(b->isEnabled()?Qt::PointingHandCursor:Qt::ArrowCursor);
     }
     void updateArrows(bool changed=false){
         position=neighbors.indexOf(QFileInfo(filePath).fileName(),0,Qt::CaseInsensitive);
-        prevBtn->setEnabled(position>0);
-        nextBtn->setEnabled(position>=0&&position+1<neighbors.size());
-        for(auto b:{prevBtn,nextBtn})b->setCursor(b->isEnabled()?Qt::PointingHandCursor:Qt::ArrowCursor);
+        syncArrows();
         if(changed)previews.populate(folder,neighbors);
         previews.selectImage(position,picture);
     }
-    void step(int dir){
-        if(filePath.isEmpty()||position<0)return;
-        while(position+dir>=0&&position+dir<neighbors.size()){
-            int index=position+dir;
-            if(load(QDir(folder).absoluteFilePath(neighbors.at(index)),true,true))return;
-            neighbors.removeAt(index);
-            updateArrows(true);
+    void startFrameRead(int i,bool speculative){
+        if(i<0||i>=neighbors.size()||workers>=2||loading.contains(i))return;
+        auto found=nearby.find(i);
+        if(found!=nearby.end()){
+            if(found->deferred&&speculative)return;
+            if(!found->deferred&&found->fitted.size()==found->fitSize(size(),devicePixelRatioF()))return;
         }
+        auto frame=nearby.take(i);
+        if(frame.deferred)frame={};
+        ++workers;loading.insert(i);
+        auto watch=new QFutureWatcher<ImageFrame>(this);
+        connect(watch,&QFutureWatcher<ImageFrame>::finished,this,[this,watch,i,epoch=navEpoch]{
+            --workers;
+            if(epoch==navEpoch){
+                loading.remove(i);
+                if(i==wanted||qAbs(i-position)==1){
+                    auto result=watch->result();
+                    if(!result.original.isNull())
+                        previews.seed(i,result.fitted.isNull()?result.original:result.fitted);
+                    nearby.insert(i,std::move(result));
+                }
+            }
+            watch->deleteLater();
+            pumpNavigation();
+        });
+        QPromise<ImageFrame> result;
+        result.start();watch->setFuture(result.future());
+        auto path=QDir(folder).filePath(neighbors.at(i));
+        QThreadPool::globalInstance()->start([path,frame=std::move(frame),canvas=size(),dpr=devicePixelRatioF(),
+                                              speculative,result=std::move(result)]()mutable{
+            if(frame.original.isNull())frame.read(QFileInfo(path),speculative);
+            frame.prepare(canvas,dpr,speculative);
+            result.addResult(std::move(frame));result.finish();
+        },speculative?1:2);
+    }
+    void pumpNavigation(){
+        if(position<0||!isVisible()||isMinimized()||leaving)return;
+        if(wanted>=0){
+            const int i=wanted;
+            const QString path=QDir(folder).filePath(neighbors.at(i));
+            auto item=nearby.find(i);
+            // A file can be replaced in place without a directory notification.
+            if(item!=nearby.end()&&!item->original.isNull()&&!item->matches(QFileInfo(path))){
+                nearby.erase(item);item=nearby.end();
+            }
+            if(item==nearby.end()||item->deferred||item->fitted.size()!=item->fitSize(size(),devicePixelRatioF())){
+                startFrameRead(i,false);return;
+            }
+            auto next=nearby.take(i);wanted=-1;
+            if(next.original.isNull()){
+                neighbors.removeAt(i);clearNavigation();updateArrows(true);
+                const int following=stepDirection>0?i:i-1;
+                if(stepDirection&&following>=0&&following<neighbors.size())navigate(following,stepDirection);
+                else pumpNavigation();
+                return;
+            }
+            // Hand the old original to the reverse direction by implicit sharing.
+            if(qAbs(i-position)==1){
+                ImageFrame old{picture,zoom==fit()?cache:QImage(),format,currentBytes,currentModified};
+                if(old.cacheable())nearby.insert(position,std::move(old));
+            }
+            useFrame(path,std::move(next));
+            zoom=fit();pan={};updateArrows();syncLayout();update();
+        }
+        trimNeighbors();
+        if(!fitTimer.isActive()){
+            startFrameRead(position+1,true);
+            startFrameRead(position-1,true);
+        }
+    }
+    void navigate(int i,int dir){
+        if(i<0||i>=neighbors.size())return;
+        wanted=i==position?-1:i;stepDirection=dir;syncArrows();
+        pumpNavigation();
+    }
+    void step(int dir){
+        if(position>=0)navigate((wanted>=0?wanted:position)+dir,dir);
     }
     double fit()const{return qMin(double(width())/picture.width(),double(height())/picture.height());}
     void reset(){if(!picture.isNull()){zoom=fit();pan={};refresh();}}
@@ -603,8 +701,8 @@ public:
         cache=QImage();
         // Downsample once for crisp thin lines and small labels. At high zoom, paint only the viewport.
         qreal dpr=devicePixelRatioF();
-        if(!liveResize&&zoom*dpr<.99&&picture.width()*zoom*dpr*picture.height()*zoom*dpr<12000000){
-            QSize scaled=(QSizeF(picture.size())*(zoom*dpr)).toSize().expandedTo({1,1});
+        const auto scaled=ImageFrame::scaledSize(picture.size(),zoom*dpr);
+        if(!liveResize&&!scaled.isEmpty()){
             cache=picture.scaled(scaled,Qt::IgnoreAspectRatio,Qt::SmoothTransformation);
         }
         syncLayout();update();
@@ -714,16 +812,20 @@ public:
     void enterEvent(QEnterEvent*e)override{syncHover(e->position().toPoint());}
     void leaveEvent(QEvent*)override{syncHover({-1,-1});}
     void showEvent(QShowEvent*)override{
-        hoverTimer.start();syncLayout();
+        hoverTimer.start();syncLayout();syncArrows();
         previews.prepare();
+        pumpNavigation();
         if(!pendingUpdate.version.isEmpty())QTimer::singleShot(0,this,&Viewer::showPendingUpdate);
     }
     void hideEvent(QHideEvent*)override{
-        previews.hide();
+        clearNavigation();previews.hide();
         hoverTimer.stop();dragging=panning=false;resizeEdges={};updateEdges({-1,-1});
     }
     void moveEvent(QMoveEvent*)override{syncPreviews();}
-    void resizeEvent(QResizeEvent*)override{syncLayout();}
+    void resizeEvent(QResizeEvent*)override{
+        syncLayout();
+        if(!picture.isNull())fitTimer.start(90);
+    }
     void wheelEvent(QWheelEvent*e)override{
         if(!picture.isNull()&&!resizeEdges)setZoom(zoom*std::pow(1.18,e->angleDelta().y()/120.),e->position().toPoint());
     }

@@ -41,6 +41,7 @@ class Previews final : public QWidget {
     }
     void start(int index){
         if(index<0||index>=files.size()||cache.contains(index)||pending.contains(index))return;
+        if(!isVisible()&&loadingOriginal&&loadingOriginal(index))return;
         pending.insert(index);++active;
         auto reader=new QFutureWatcher<QImage>(this);
         connect(reader,&QFutureWatcher<QImage>::finished,this,[this,reader,index,epoch=generation]{
@@ -100,6 +101,7 @@ public:
     static constexpr int panelWidth=132,gap=6;
     int offset=0,selected=-1;
     std::function<void(int)> open;
+    std::function<bool(int)> loadingOriginal;
     explicit Previews(QWidget *owner):QWidget(owner,Qt::Tool|Qt::FramelessWindowHint|
             Qt::NoDropShadowWindowHint|Qt::WindowDoesNotAcceptFocus){
         setAttribute(Qt::WA_TranslucentBackground);
@@ -132,8 +134,7 @@ public:
     void prepare(){
         if(!isVisible()&&!files.isEmpty())warmup.start(65);
     }
-    void selectImage(int index,const QImage &image){
-        selected=index;
+    void seed(int index,const QImage &image){
         if(index>=0&&index<files.size()&&!image.isNull()&&!cache.contains(index)){
             // A bounded two-step reduction avoids both a second disk read and
             // a full-resolution smooth resample on the UI thread.
@@ -144,7 +145,12 @@ public:
                 thumb=thumb.scaled(sz,Qt::IgnoreAspectRatio,limit==512?Qt::FastTransformation:Qt::SmoothTransformation);
             }
             cache.insert(index,new QImage(thumb));
+            if(isVisible())update(0,index*rowHeight()-offset,width(),rowHeight());
         }
+    }
+    void selectImage(int index,const QImage &image){
+        selected=index;
+        seed(index,image);
         if(isVisible())reveal();
         else {warming=false;prepare();}
     }

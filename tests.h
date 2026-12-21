@@ -57,6 +57,90 @@ static int previewBenchmark(QTemporaryDir &temp){
     }
     return 0;
 }
+static int navigationBenchmark(QTemporaryDir &temp){
+    QImage image(6000,4000,QImage::Format_RGB32);
+    for(int y=0;y<image.height();++y){
+        auto row=reinterpret_cast<QRgb*>(image.scanLine(y));
+        for(int x=0;x<image.width();++x)row[x]=qRgb(x/24,y/16,(x+y)/40);
+    }
+    const auto file=[&](int i){return temp.filePath(QString::number(i)+(i%2?".jpg":".png"));};
+    for(int i=0;i<5;++i){
+        image.setPixelColor(0,0,QColor(i*40,30,100));
+        REQUIRE(image.save(file(i)));
+    }
+    image={};
+    for(int i:{0,1}){
+        QElapsedTimer t;t.start();
+        QFile f(file(i));REQUIRE(f.open(QIODevice::ReadOnly));
+        auto bytes=f.readAll();auto io=t.nsecsElapsed();
+        auto decoded=QImage::fromData(bytes);auto decode=t.nsecsElapsed();
+        auto scaled=decoded.scaled(900,600,Qt::KeepAspectRatio,Qt::SmoothTransformation);
+        REQUIRE(!scaled.isNull());
+        qInfo()<<"STAGES"<<(i?"JPEG":"PNG")<<"read"<<io/1e6<<"decode"<<(decode-io)/1e6<<"fit"<<(t.nsecsElapsed()-decode)/1e6;
+    }
+    Viewer v(temp.filePath("nav.ini"));v.show();v.hoverTimer.stop();
+    REQUIRE(v.load(file(2)));v.resize(900,600);v.reset();
+    for(int index:{3,4,3,2,1,0,1,2}){
+        QTest::qWait(1200);
+        const int dir=index-v.position;
+        v.syncHover(v.rect().center());
+        QElapsedTimer timer;timer.start();
+        if(index%2)QTest::keyClick(&v,dir>0?Qt::Key_Right:Qt::Key_Left);
+        else (dir>0?v.nextBtn:v.prevBtn)->click();
+        const auto returned=timer.nsecsElapsed();
+        REQUIRE(QTest::qWaitFor([&]{return v.position==index;},8000));
+        REQUIRE(v.filePath==file(index)&&v.cache.size()==QSize(900,600));
+        qInfo()<<"NAV ms"<<index<<"handler"<<returned/1e6<<"ready"<<timer.nsecsElapsed()/1e6;
+    }
+    return 0;
+}
+static void awaitImage(Viewer &v,int index){
+    REQUIRE(QTest::qWaitFor([&]{return v.wanted<0&&v.position==index;},5000));
+}
+static void checkNeighbors(Viewer &v,const QTemporaryDir &temp){
+    const QString dir=temp.filePath("navigation");
+    REQUIRE(QDir().mkpath(dir));
+    auto path=[&](int i){return dir+QString("/frame %1.png").arg(i);};
+    auto write=[&](int i,QColor color,QSize size){
+        QImage img(size,QImage::Format_RGB32);img.fill(color);
+        REQUIRE(img.save(path(i)));
+    };
+    for(int i=0;i<7;++i)write(i,QColor(20*i,110,200),{1280,720});
+    QFile corrupt(path(7));REQUIRE(corrupt.open(QIODevice::WriteOnly));
+    corrupt.write("invalid");corrupt.close();
+    write(8,Qt::blue,{720,1280});
+    REQUIRE(v.load(path(2)));
+    auto waitPair=[&]{
+        REQUIRE(QTest::qWaitFor([&]{return v.workers==0&&!v.fitTimer.isActive()&&v.nearby.size()==2;},5000));
+        REQUIRE(v.nearby.contains(v.position-1)&&v.nearby.contains(v.position+1));
+    };
+    waitPair();
+    const auto frame=v.geometry();
+    const auto before=v.picture.cacheKey(),after=v.nearby.value(3).original.cacheKey();
+    const auto fitted=v.nearby.value(3).fitted.cacheKey();
+    v.syncHover(v.rect().center());QTest::mouseClick(v.nextBtn,Qt::LeftButton);
+    REQUIRE(v.position==3&&v.picture.cacheKey()==after&&v.cache.cacheKey()==fitted);
+    REQUIRE(v.picture.pixelColor(0,0)==QColor(60,110,200)&&v.geometry()==frame);
+    QTest::keyClick(&v,Qt::Key_Left);
+    REQUIRE(v.position==2&&v.picture.cacheKey()==before&&v.zoom==v.fit());
+    waitPair();
+    write(3,Qt::red,{800,600});
+    v.step(1);awaitImage(v,3);
+    REQUIRE(v.picture.size()==QSize(800,600)&&v.picture.pixelColor(0,0)==Qt::red);
+    v.clearNavigation();v.step(1);v.step(1);v.step(1);v.step(-1);
+    REQUIRE(v.position==3&&v.wanted==5&&v.workers<=2);
+    awaitImage(v,5);waitPair();
+    REQUIRE(v.picture.pixelColor(0,0)==QColor(100,110,200));
+    v.step(1);awaitImage(v,6);v.step(1);awaitImage(v,7);
+    REQUIRE(v.filePath==path(8)&&v.picture.size()==QSize(720,1280)&&!v.nextBtn->isEnabled());
+    v.clearNavigation();v.step(-1);
+    REQUIRE(v.load(temp.filePath("图1.PNG")));
+    REQUIRE(QTest::qWaitFor([&]{return v.workers==0;},5000));
+    REQUIRE(v.filePath.endsWith("图1.PNG")&&v.position==0&&v.nearby.size()==1);
+    v.hide();REQUIRE(v.nearby.isEmpty()&&v.wanted<0);
+    v.show();v.hoverTimer.stop();v.activateWindow();v.setFocus();QTest::qWait(90);
+    qInfo()<<"PASS adjacent originals and fitted frames, instant button/key hits, replacement, bursts, damaged files and stale results";
+}
 static void checkPreviews(Viewer &v,const QTemporaryDir &temp){
     const auto dir=temp.filePath("preview 图片");
     REQUIRE(QDir().mkpath(dir));
@@ -180,17 +264,21 @@ static void checkPreviews(Viewer &v,const QTemporaryDir &temp){
     qInfo()<<"PASS first-screen warmup, cached reopen, bounded forward and reverse prefetch";
     const auto before=v.geometry();
     QTest::mouseClick(&panel,Qt::LeftButton,Qt::NoModifier,panel.imageRect(19).center());
+    awaitImage(v,19);
     REQUIRE(v.filePath==file(20)&&v.position==19&&panel.selected==19&&!v.nextBtn->isEnabled());
     REQUIRE(v.geometry()==before);aligned();
     ready(17);
     QTest::mouseClick(&panel,Qt::LeftButton,Qt::NoModifier,panel.imageRect(17).center());
+    awaitImage(v,17);
     REQUIRE(v.filePath==file(18)&&v.geometry()==before);
     v.syncHover(v.rect().center());v.syncHover({80,64});
     REQUIRE(!v.imageBounds().contains(QPoint(80,64))&&v.previewBtn->isVisible());
     QTest::mouseClick(&panel,Qt::LeftButton,Qt::NoModifier,panel.imageRect(19).center());
+    awaitImage(v,19);
     REQUIRE(v.position==19);
     wheel(panel,100);REQUIRE(panel.offset==0);
     QTest::keyClick(&v,Qt::Key_Left);
+    awaitImage(v,18);
     REQUIRE(v.position==18&&panel.selected==18&&panel.offset>0);
     wheel(v,1);REQUIRE(v.zoom>v.fit());
     v.move(v.pos()-QPoint(20,8));aligned();
@@ -258,8 +346,8 @@ static void checkViewerEdges(Viewer &v){
     v.setGeometry(base);v.reset();
     drag({v.width()-2,v.height()/2},{64,0});
     const auto expanded=v.geometry();
-    v.step(1);REQUIRE(v.geometry()==expanded&&v.position==1);
-    v.step(-1);REQUIRE(v.geometry()==expanded&&v.position==0);
+    v.step(1);awaitImage(v,1);REQUIRE(v.geometry()==expanded);
+    v.step(-1);awaitImage(v,0);REQUIRE(v.geometry()==expanded);
     v.syncHover({v.width()-2,v.height()/2});snapshot(v,"edge-drag");
     v.syncHover({-1,-1});REQUIRE(!v.frameHover&&!v.hotEdges&&!v.grip->isVisible()&&!v.closeBtn->isVisible());
     REQUIRE(v.cursor().shape()==Qt::ArrowCursor);
@@ -1024,7 +1112,7 @@ static void checkLanguages(Viewer &v,QApplication &app,QTemporaryDir &temp){
 static void checkStartupUpdates(Viewer &v){
     const QString zh="• 启动时自动检查新版本。\n• 支持稍后提醒或跳过指定版本。\n• 更新后自动恢复设置和桌面贴图。";
     const QString en="• Check for new versions at startup.\n• Remind me later or skip a specific release.\n• Restore settings and pins after updating.";
-    const QString version="1.10.11";
+    const QString version="1.10.12";
     int requests=0;
     QString offered=version;
     bool offline=false;
@@ -1115,7 +1203,7 @@ static void checkAutomaticUpdate(QTemporaryDir &temp){
     config.setValue("ui/language",int(mode));config.sync();
     const QByteArray payload(60000,'A');
     const auto hash=QCryptographicHash::hash(payload,QCryptographicHash::Sha256);
-    const QString version="1.10.11";
+    const QString version="1.10.12";
     const QString zh="• 更新包会在后台下载。\n• 可从托盘查看下载进度。\n• 校验完成后由你选择安装时间。";
     const QString en="• Downloads run in the background.\n• View progress from the tray.\n• Choose when to install after verification.";
     int checks=0,downloads=0,installs=0;
@@ -1203,7 +1291,7 @@ static void checkBackgroundDownload(Viewer &v,QTemporaryDir &temp){
     UpdateDialog::simulateRequest=[&](UpdateDialog &task,const QUrl &url){
         ++requests;
         if(task.state==UpdateDialog::Checking){
-            task.latest={"1.10.11",payload.size(),QCryptographicHash::hash(payload,QCryptographicHash::Sha256),{},{}};
+            task.latest={"1.10.12",payload.size(),QCryptographicHash::hash(payload,QCryptographicHash::Sha256),{},{}};
             task.setState(UpdateDialog::Available);
         }else{
             REQUIRE(url==task.latest.archive()&&task.state==UpdateDialog::Downloading);
@@ -1272,7 +1360,7 @@ static void checkBackgroundDownload(Viewer &v,QTemporaryDir &temp){
 }
 static void checkResume(QTemporaryDir &temp){
     const QByteArray bytes(80000,'x');
-    Release rel{"1.10.11",bytes.size(),QCryptographicHash::hash(bytes,QCryptographicHash::Sha256),{},{}};
+    Release rel{"1.10.12",bytes.size(),QCryptographicHash::hash(bytes,QCryptographicHash::Sha256),{},{}};
     const auto dir=temp.filePath("portable app/updates");
     const auto name="LightView-"+rel.version+"-"+QString::fromLatin1(rel.sha256.toHex())+".part";
     const auto part=dir+"/"+name;
@@ -1529,6 +1617,7 @@ int runTests(QApplication &app,const QStringList &input){
     }
     QTemporaryDir temp;REQUIRE(temp.isValid());
     if(input.contains("--preview-benchmark")){setLanguage(English);return previewBenchmark(temp);}
+    if(input.contains("--navigation-benchmark")){setLanguage(English);return navigationBenchmark(temp);}
     if(input.contains("--live-update")){setLanguage(English);return checkLiveUpdate(temp,input.value(2));}
     auto args=input;
     const bool useEnglish=args.removeAll("--english")>0;
@@ -1594,16 +1683,20 @@ int runTests(QApplication &app,const QStringList &input){
     v.step(-1);REQUIRE(v.position==0);
     hover();snapshot(v,"first");
     QTest::mouseClick(v.nextBtn,Qt::LeftButton);
+    awaitImage(v,1);
     REQUIRE(v.position==1&&v.filePath.endsWith("图2.jpg")&&v.prevBtn->isEnabled()&&v.nextBtn->isEnabled());
     hover();QTest::mouseClick(v.nextBtn,Qt::LeftButton);
+    awaitImage(v,2);
     REQUIRE(v.position==2&&v.filePath.endsWith("图10.png")&&!v.nextBtn->isEnabled());
     QTest::keyClick(&v,Qt::Key_Right);REQUIRE(v.position==2);
     hover();QTest::mouseClick(v.prevBtn,Qt::LeftButton);
+    awaitImage(v,1);
     REQUIRE(v.position==1);
     REQUIRE(QFile::remove(temp.filePath("图10.png")));awaitCount(2);
     REQUIRE(!v.nextBtn->isEnabled());
-    QTest::keyClick(&v,Qt::Key_Left);REQUIRE(v.position==0);
+    QTest::keyClick(&v,Qt::Key_Left);awaitImage(v,0);
     qInfo()<<"PASS navigation and watcher";
+    checkNeighbors(v,temp);
     checkPreviews(v,temp);
     {
         FormatDialog f(&v,temp.filePath("association.ini"));
