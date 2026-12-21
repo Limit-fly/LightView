@@ -6,7 +6,7 @@ class ResizeGrip:public Button {
     QSize start;
 public:
     bool moving=false;
-    std::function<void(QSize,bool)> resizeImage;
+    std::function<void(QSize,QSize,bool)> resizeImage;
     ResizeGrip(QWidget *w):Button(w,Grip,Caption("拖动调整图片大小","Drag to resize"),OnImage,{}){setCursor(Qt::SizeFDiagCursor);}
     void mousePressEvent(QMouseEvent *e)override{
         if(e->button()!=Qt::LeftButton)return;
@@ -16,7 +16,7 @@ public:
         if(!moving)return;
         const auto diff=e->globalPosition().toPoint()-origin;
         if(finished){moving=false;setDown(false);}
-        resizeImage(start+QSize(diff.x(),diff.y()),finished);
+        resizeImage(start,start+QSize(diff.x(),diff.y()),finished);
     }
     void mouseMoveEvent(QMouseEvent *e)override{drag(e,false);}
     void mouseReleaseEvent(QMouseEvent *e)override{if(e->button()==Qt::LeftButton)drag(e,true);}

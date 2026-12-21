@@ -75,6 +75,7 @@ try {
 | [session.h](../session.h) | 更新时暂存和恢复当前图片与可编辑贴图 |
 | [updater.h](../updater.h) | 手动查询 GitHub 正式版、下载、校验与错误提示 |
 | [viewer.h](../viewer.h) | 加载图片、同目录浏览、窗口边缘调整、缩放、托盘和配置 |
+| [previews.h](../previews.h) | 透明预览窗、滚轮与选图、按可见范围异步解码和缓存缩略图 |
 | [design.h](../design.h) | 图标、圆角控件、菜单、设置与关闭弹窗 |
 | [imageinfo.h](../imageinfo.h) | 图片详情和等比缩放手柄 |
 | [editor.h](../editor.h) | 选区、悬浮工具条、编辑历史、复制和导出 |
@@ -95,7 +96,7 @@ try {
 
 ```powershell
 ./tests/upgrade.ps1 -Portable ./portable -Checks ./checks/staging/ViewerChecks.exe
-./checks/staging/ViewerChecks.exe --unpack-test ./LightView-win64.zip 1.10.7
+./checks/staging/ViewerChecks.exe --unpack-test ./LightView-win64.zip 1.10.8
 ```
 
 ## 发布更新

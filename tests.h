@@ -8,6 +8,104 @@ using namespace ui;
 static void snapshot(QWidget &w,QString s) {
     REQUIRE(w.grab().save(s+".png"));
 }
+static void checkPreviews(Viewer &v,const QTemporaryDir &temp){
+    const auto dir=temp.filePath("preview 图片");
+    REQUIRE(QDir().mkpath(dir));
+    auto file=[&](int i){return dir+QString("/样图 %1.png").arg(i);};
+    for(int i=1;i<=20;++i){
+        QImage frame(i%3?QSize(600,408):QSize(220,410),QImage::Format_ARGB32);
+        frame.fill(Qt::transparent);
+        QPainter p(&frame);
+        QLinearGradient sky(0,0,0,frame.height());
+        sky.setColorAt(0,QColor::fromHsv((205+31*i)%360,156,152));
+        sky.setColorAt(1,QColor::fromHsv((265+31*i)%360,75,248));
+        p.fillRect(frame.rect(),sky);p.setRenderHint(QPainter::Antialiasing);
+        p.setBrush(QColor("#ffe6af"));p.setPen(Qt::NoPen);
+        p.drawEllipse(QPoint(frame.width()*2/3,124),53,53);
+        for(int j=0;j<3;++j){
+            p.setBrush(QColor(31,22,75,60+32*j));
+            p.drawEllipse(QPoint(frame.width()*(j%2),445+j*66),frame.width()*5/4,255+i%4*18);
+        }
+        p.end();REQUIRE(frame.save(file(i)));
+    }
+    const auto previous=v.geometry();
+    REQUIRE(v.load(file(1))&&v.geometry()==previous);
+    v.resize(600,408);v.reset();v.syncHover(v.rect().center());
+    auto &panel=v.previews;
+    REQUIRE(!panel.isVisible()&&v.previewBtn->isVisible()&&!v.previewBtn->isChecked());
+    REQUIRE(v.previewBtn->toolTip()==uiText("显示预览","Show previews"));
+    auto toggle=[&]{v.syncHover(v.rect().center());QTest::mouseClick(v.previewBtn,Qt::LeftButton);};
+    auto ready=[&](int i){
+        for(int n=0;n<200&&panel.imageRect(i).isEmpty();++n)QTest::qWait(10);
+        REQUIRE(!panel.imageRect(i).isEmpty());
+    };
+    auto aligned=[&]{
+        REQUIRE(panel.height()==v.height()&&panel.y()==v.y());
+        REQUIRE(panel.x()==v.geometry().right()+1+Previews::gap);
+    };
+    v.move(v.screen()->availableGeometry().right()+1-v.width(),v.y());
+    const auto rightEdge=v.geometry();
+    toggle();REQUIRE(v.geometry()==rightEdge);
+    REQUIRE(panel.isVisible()&&panel.testAttribute(Qt::WA_TranslucentBackground));
+    REQUIRE(panel.geometry().right()<=v.screen()->availableGeometry().right());
+    REQUIRE(!panel.geometry().intersects(v.nextBtn->geometry().translated(v.pos())));
+    v.move(v.screen()->availableGeometry().center()-v.rect().center()-QPoint(70,0));
+    aligned();
+    REQUIRE(v.previewBtn->toolTip()==uiText("隐藏预览","Hide previews"));
+    REQUIRE(v.neighbors.size()==20&&panel.maximum()>0&&panel.offset==0);
+    for(int i=0;i<=4;++i)ready(i);
+    REQUIRE(panel.grab().toImage().pixelColor(1,1).alpha()<=1);
+    REQUIRE(panel.imageRect(2).width()<panel.imageRect(2).height());
+    REQUIRE(panel.imageRect(0).bottom()<panel.imageRect(1).top());
+    const int lang=languageMode;
+    setLanguage(english?Chinese:English);
+    REQUIRE(v.previewBtn->accessibleName()==uiText("隐藏预览","Hide previews"));
+    REQUIRE(panel.windowTitle()==uiText("文件夹预览","Folder previews"));
+    setLanguage(lang);
+    v.syncHover(v.rect().center());
+    QPixmap combined(v.width()+Previews::panelWidth+Previews::gap,v.height());
+    combined.fill(Qt::transparent);
+    {QPainter p(&combined);p.drawPixmap(0,0,v.grab());p.drawPixmap(v.width()+Previews::gap,0,panel.grab());}
+    REQUIRE(combined.save(english?"preview-en.png":"preview-zh.png"));
+    const double zoom=v.zoom;
+    auto wheel=[&](QWidget &w,int ticks,int pixels=0){
+        auto c=w.rect().center();
+        QWheelEvent e(c,w.mapToGlobal(c),QPoint(0,pixels),QPoint(0,ticks*120),Qt::NoButton,Qt::NoModifier,Qt::NoScrollPhase,false);
+        QApplication::sendEvent(&w,&e);
+    };
+    wheel(panel,0,-13);REQUIRE(panel.offset==13);
+    wheel(panel,-2);REQUIRE(panel.offset==13+panel.rowHeight()*2&&zoom==v.zoom);
+    wheel(panel,-100);REQUIRE(panel.offset==panel.maximum()&&zoom==v.zoom);
+    ready(19);
+    const auto before=v.geometry();
+    QTest::mouseClick(&panel,Qt::LeftButton,Qt::NoModifier,panel.imageRect(19).center());
+    REQUIRE(v.filePath==file(20)&&v.position==19&&panel.selected==19&&!v.nextBtn->isEnabled());
+    REQUIRE(v.geometry()==before);aligned();
+    ready(17);
+    QTest::mouseClick(&panel,Qt::LeftButton,Qt::NoModifier,panel.imageRect(17).center());
+    REQUIRE(v.filePath==file(18)&&v.geometry()==before);
+    v.syncHover(v.rect().center());v.syncHover({80,64});
+    REQUIRE(!v.imageBounds().contains(QPoint(80,64))&&v.previewBtn->isVisible());
+    QTest::mouseClick(&panel,Qt::LeftButton,Qt::NoModifier,panel.imageRect(19).center());
+    REQUIRE(v.position==19);
+    wheel(panel,100);REQUIRE(panel.offset==0);
+    QTest::keyClick(&v,Qt::Key_Left);
+    REQUIRE(v.position==18&&panel.selected==18&&panel.offset>0);
+    wheel(v,1);REQUIRE(v.zoom>v.fit());
+    v.move(v.pos()-QPoint(20,8));aligned();
+    v.resize(420,205);v.reset();aligned();
+    v.hide();REQUIRE(!panel.isVisible());
+    v.show();QTest::qWait(40);v.hoverTimer.stop();REQUIRE(panel.isVisible());aligned();
+    REQUIRE(QFile::remove(file(1)));
+    for(int n=0;n<60&&v.neighbors.size()!=19;++n)QTest::qWait(20);
+    REQUIRE(v.neighbors.size()==19&&panel.selected==17);
+    const auto resized=v.geometry();
+    REQUIRE(v.load(temp.filePath("图1.PNG"))&&v.geometry()==resized);
+    ready(0);REQUIRE(panel.maximum()==0&&panel.offset==0&&v.neighbors.size()==2);
+    toggle();REQUIRE(!panel.isVisible()&&!v.previewBtn->isChecked()&&v.geometry()==resized);
+    v.syncHover({-1,-1});REQUIRE(!v.previewBtn->isVisible());
+    qInfo()<<"PASS transparent previews, toggle, wheel isolation, click, navigation, folder changes, move, resize and hide";
+}
 static void checkViewerEdges(Viewer &v){
     const QRect available=v.screen()->availableGeometry();
     QRect base(QPoint(),QSize(464,252));
@@ -62,7 +160,7 @@ static void checkViewerEdges(Viewer &v){
     v.syncHover({-1,-1});REQUIRE(!v.frameHover&&!v.hotEdges&&!v.grip->isVisible()&&!v.closeBtn->isVisible());
     REQUIRE(v.cursor().shape()==Qt::ArrowCursor);
     const auto path=v.filePath;
-    REQUIRE(v.load(path)&&!v.customFrame);
+    REQUIRE(v.load(path)&&v.customFrame&&v.geometry()==expanded);
     qInfo()<<"PASS viewer four sides, four corners, fixed opposite edge, anchored zoom, fit, limits, navigation and hover";
 }
 static void checkEditor(Viewer &v,QTemporaryDir &temp,QApplication &app){
@@ -73,7 +171,9 @@ static void checkEditor(Viewer &v,QTemporaryDir &temp,QApplication &app){
     QTest::mouseMove(v.grip,pt-QPoint(125,64));
     QTest::mouseRelease(v.grip,Qt::LeftButton,Qt::NoModifier,pt);
     REQUIRE(!v.grip->moving&&v.width()<original.width()&&qAbs(v.zoom-v.fit())<.0001);
-    REQUIRE(qAbs(v.width()*double(v.picture.height())/v.picture.width()-v.height())<1.6);
+    REQUIRE(qAbs(v.width()*double(original.height())/original.width()-v.height())<1.6);
+    const auto manual=v.geometry();
+    REQUIRE(v.load(v.filePath)&&v.geometry()==manual);
     v.syncHover({-1,-1});REQUIRE(!v.grip->isVisible());
     QContextMenuEvent right(QContextMenuEvent::Mouse,v.rect().center(),v.geometry().center());
     QApplication::sendEvent(&v,&right);app.processEvents();
@@ -820,7 +920,7 @@ static void checkLanguages(Viewer &v,QApplication &app,QTemporaryDir &temp){
 static void checkStartupUpdates(Viewer &v){
     const QString zh="• 启动时自动检查新版本。\n• 支持稍后提醒或跳过指定版本。\n• 更新后自动恢复设置和桌面贴图。";
     const QString en="• Check for new versions at startup.\n• Remind me later or skip a specific release.\n• Restore settings and pins after updating.";
-    const QString version="1.10.8";
+    const QString version="1.10.9";
     int requests=0;
     QString offered=version;
     bool offline=false;
@@ -911,7 +1011,7 @@ static void checkAutomaticUpdate(QTemporaryDir &temp){
     config.setValue("ui/language",int(mode));config.sync();
     const QByteArray payload(60000,'A');
     const auto hash=QCryptographicHash::hash(payload,QCryptographicHash::Sha256);
-    const QString version="1.10.8";
+    const QString version="1.10.9";
     const QString zh="• 更新包会在后台下载。\n• 可从托盘查看下载进度。\n• 校验完成后由你选择安装时间。";
     const QString en="• Downloads run in the background.\n• View progress from the tray.\n• Choose when to install after verification.";
     int checks=0,downloads=0,installs=0;
@@ -995,7 +1095,7 @@ static void checkBackgroundDownload(Viewer &v,QTemporaryDir &temp){
     UpdateDialog::simulateRequest=[&](UpdateDialog &task,const QUrl &url){
         ++requests;
         if(task.state==UpdateDialog::Checking){
-            task.latest={"1.10.8",payload.size(),QCryptographicHash::hash(payload,QCryptographicHash::Sha256),{},{}};
+            task.latest={"1.10.9",payload.size(),QCryptographicHash::hash(payload,QCryptographicHash::Sha256),{},{}};
             task.setState(UpdateDialog::Available);
         }else{
             REQUIRE(url==task.latest.archive()&&task.state==UpdateDialog::Downloading);
@@ -1064,7 +1164,7 @@ static void checkBackgroundDownload(Viewer &v,QTemporaryDir &temp){
 }
 static void checkResume(QTemporaryDir &temp){
     const QByteArray bytes(80000,'x');
-    Release rel{"1.10.8",bytes.size(),QCryptographicHash::hash(bytes,QCryptographicHash::Sha256),{},{}};
+    Release rel{"1.10.9",bytes.size(),QCryptographicHash::hash(bytes,QCryptographicHash::Sha256),{},{}};
     const auto dir=temp.filePath("portable app/updates");
     const auto name="LightView-"+rel.version+"-"+QString::fromLatin1(rel.sha256.toHex())+".part";
     const auto part=dir+"/"+name;
@@ -1335,6 +1435,16 @@ int runTests(QApplication &app,const QStringList &input){
     REQUIRE(v.openBtn->isVisible()&&v.closeAction()==AskOnClose);
     REQUIRE(v.load(args.at(1)));app.processEvents();v.hoverTimer.stop();
     REQUIRE(v.picture.size()==QSize(7584,3752));
+    REQUIRE(v.size()==(v.screen()->availableGeometry().size()*(2./3.)).expandedTo({280,156}));
+    const auto initialFrame=v.geometry();
+    const auto buttons=[&]{return QList<QRect>{v.previewBtn->geometry(),v.prevBtn->geometry(),v.nextBtn->geometry(),
+        v.closeBtn->geometry(),v.minus->geometry(),v.grip->geometry()};};
+    const auto initialButtons=buttons();
+    REQUIRE(v.load(args.at(2))&&v.geometry()==initialFrame&&buttons()==initialButtons);
+    REQUIRE(v.picture.height()>v.picture.width()&&v.zoom==v.fit());
+    REQUIRE(v.load(args.at(3))&&v.geometry()==initialFrame&&buttons()==initialButtons);
+    REQUIRE(v.load(args.at(1))&&v.geometry()==initialFrame&&buttons()==initialButtons);
+    qInfo()<<"PASS two-thirds canvas, portrait/landscape switching and fixed controls";
     checkLanguages(v,app,temp);
     checkStartupUpdates(v);
     checkUpdateDialog(v,temp);
@@ -1344,11 +1454,12 @@ int runTests(QApplication &app,const QStringList &input){
     // The standalone transfer windows temporarily own keyboard focus.
     v.raise();v.activateWindow();v.setFocus();QTest::qWait(120);
     auto leave=[&]{QEvent ev(QEvent::Leave);QApplication::sendEvent(&v,&ev);};
-    leave();const QRect corner(12,12,qMin(260,v.width()-120),56);
+    leave();const QRect corner(60,12,qMin(212,v.width()-172),56);
     const auto pixels=v.grab(corner).toImage();
     v.syncHover(v.rect().center());REQUIRE(v.closeBtn->isVisible()&&v.minus->isVisible()&&!v.openBtn->isVisible());
     REQUIRE(v.grab(corner).toImage()==pixels);
-    qInfo()<<"PASS hover leaves original top-left pixels untouched with legacy pinned setting";
+    REQUIRE(v.previewBtn->isVisible()&&!v.previews.isVisible());
+    qInfo()<<"PASS hover only shows the preview button in the top-left, no image details";
     snapshot(v,"hover");
     checkEditor(v,temp,app);
     v.activateWindow();v.setFocus();QTest::qWait(80);
@@ -1384,6 +1495,7 @@ int runTests(QApplication &app,const QStringList &input){
     REQUIRE(!v.nextBtn->isEnabled());
     QTest::keyClick(&v,Qt::Key_Left);REQUIRE(v.position==0);
     qInfo()<<"PASS navigation and watcher";
+    checkPreviews(v,temp);
     {
         FormatDialog f(&v,temp.filePath("association.ini"));
         qInfo()<<"Types"<<association::types();

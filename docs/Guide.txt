@@ -1,4 +1,4 @@
-LightView 1.10.7 for Windows x64
+LightView 1.10.8 for Windows x64
 
 Getting started
   Extract the entire archive and run LightView.exe. Keep the libraries and plugin folders together.
@@ -38,9 +38,15 @@ Language
   Shortcuts to folders use the selected language. Actual names, paths and volume labels stay unchanged.
 
 Viewing
+  The first image opens at about two thirds of the usable desktop width and height. Each new image
+  fits the same window. Its size, position and controls stay fixed, even when switching folders.
   Drop an image into the window or press Ctrl + O. Left and Right browse the current folder.
+  Hover over the image and click Show previews in the upper left. Click again to hide previews.
+  Scroll over the transparent strip on the right and click a thumbnail to open it. A purple outline
+  marks the current image. The window keeps its size as you browse. The strip follows the arrow keys.
   Scroll to zoom around the pointer, double-click to zoom or fit, press 0 to fit or 1 for actual size.
-  Drag an edge to change the viewing area. Drag the lower-right grip to resize proportionally.
+  Drag any edge or corner to resize. The lower-right grip preserves the current window proportions.
+  If space runs out on the right, thumbnails move inside the viewer without shifting the controls.
   Right-click the image for Image info, Settings and Edit. Press Ctrl + E to edit.
   Animated images display a still frame.
 

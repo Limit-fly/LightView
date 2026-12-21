@@ -7,6 +7,7 @@
 #include "session.h"
 #include "capturekey.h"
 #include "startup.h"
+#include "previews.h"
 
 namespace ui {
 inline QStringList formats(){
@@ -34,7 +35,8 @@ public:
     QTimer updateNotice;
     Button *progressItem=nullptr;
     ResizeGrip *grip;
-    Button *minus,*closeBtn,*openBtn,*prevBtn,*nextBtn;
+    Button *minus,*closeBtn,*openBtn,*prevBtn,*nextBtn,*previewBtn;
+    Previews previews{this};
     QFileSystemWatcher folderWatcher;
     QStringList neighbors;
     QString folder;
@@ -46,7 +48,6 @@ public:
     QPointF pan,originPan;
     QPoint grabAt,originWin;
     bool panning=false,dragging=false,leaving=false,inDialog=false;
-    QRect viewport;
     Qt::Edges resizeEdges,hotEdges;
     QRect startFrame,resizeLimits;
     bool customFrame=false,frameHover=false;
@@ -103,13 +104,26 @@ public:
         openBtn=button(this,Folder,Caption("打开图片","Open image"),Filled,{},[this]{choose();});
         prevBtn=button(this,Prev,Caption("上一张","Previous"),OnImage,{},[this]{step(-1);});
         nextBtn=button(this,Next,Caption("下一张","Next"),OnImage,{},[this]{step(1);});
+        previewBtn=button(this,Thumbnails,Caption("",""),OnImage,{},[this]{
+            updatePreviewTitle();
+            if(previewBtn->isChecked())previews.populate(folder,neighbors,position);
+            syncPreviews();
+        });
+        previewBtn->setCheckable(true);
+        onLanguageChanged(this,[this]{updatePreviewTitle();});
+        previews.open=[this](int i){
+            if(inDialog||i<0||i>=neighbors.size())return;
+            if(!load(QDir(folder).filePath(neighbors.at(i)),true,true)){
+                neighbors.removeAt(i);updateArrows(true);
+            }
+        };
         grip=new ResizeGrip(this);
-        grip->resizeImage=[this](QSize wanted,bool done){
+        grip->resizeImage=[this](QSize initial,QSize wanted,bool done){
             if(picture.isNull())return;
-            customFrame=false;
+            customFrame=true;
             const auto avail=screen()->availableGeometry();
             const auto maxSize=QSize(avail.right()+1-x(),avail.bottom()+1-y()).expandedTo({280,156});
-            const auto sz=QSizeF(picture.size());
+            const auto sz=QSizeF(initial);
             const double factor=(wanted.width()*sz.width()+wanted.height()*sz.height())/
                 (sz.width()*sz.width()+sz.height()*sz.height());
             double low=qMax(280./sz.width(),156./sz.height());
@@ -220,9 +234,9 @@ public:
         Editor d(this,filePath,picture,nullptr,&prefs);
         d.move(screen()->availableGeometry().topLeft()+QPoint(4,4));
         const auto opacity=windowOpacity();
-        setWindowOpacity(0);
+        previews.hide();setWindowOpacity(0);
         d.exec();
-        setWindowOpacity(opacity);
+        setWindowOpacity(opacity);syncPreviews();
         syncHover(mapFromGlobal(QCursor::pos()));
     }
     void showSaveDirectory(Sheet &d){
@@ -513,27 +527,23 @@ public:
             if(stepping)return false;
             sheet(Error,uiText("无法读取“","Cannot read “")+QFontMetrics(lvFont(14)).elidedText(fi.fileName(),Qt::ElideMiddle,245)+uiText("”。\n请检查图片格式、大小或文件是否损坏。","”.\nCheck the file format, size or integrity."));return false;
         }
+        const bool first=picture.isNull();
         picture=next;picture.setDevicePixelRatio(1.);
         format=QString::fromLatin1(fmt);filePath=fi.absoluteFilePath();
         if(stepping)updateArrows();
         else scanFolder();
         updateTitle();
         resizeEdges={};dragging=panning=false;
-        if(stepping&&customFrame){reset();return true;}
-        customFrame=false;
-        auto s=screen();QRect area=s->availableGeometry();
-        QPoint center=isVisible()&&keepCenter?geometry().center():area.center();
-        QSize maxSize(qRound(area.width()*.84),qRound(area.height()*.84));
-        QSize target=picture.size().scaled(maxSize,Qt::KeepAspectRatio);
-        if(picture.width()<=maxSize.width()&&picture.height()<=maxSize.height()){
-            target=picture.size();
-            if(target.width()<430||target.height()<145){
-                double k=qMin(qMax(430./target.width(),145./target.height()),qMin(double(maxSize.width())/target.width(),double(maxSize.height())/target.height()));
-                target=target*k;
-            }
+        // Pick the canvas once. All later opens, including drops and forwarded
+        // paths from Explorer, only fit the new pixels into the existing frame.
+        if(first){
+            auto s=screen();
+            const QRect area=s->availableGeometry();
+            const auto center=isVisible()&&keepCenter?geometry().center():area.center();
+            resize((area.size()*(2./3.)).expandedTo({280,156}));
+            constrain(this,center-rect().center(),s);
         }
-        resize(target.expandedTo(QSize(280,156)));
-        constrain(this,center-rect().center(),s);reset();return true;
+        reset();return true;
     }
     void scanFolder(){
         if(filePath.isEmpty())return;
@@ -551,13 +561,17 @@ public:
             int order=coll.compare(a,b);
             return order==0?a<b:order<0;
         });
-        updateArrows();
+        updateArrows(true);
     }
-    void updateArrows(){
+    void updateArrows(bool changed=false){
         position=neighbors.indexOf(QFileInfo(filePath).fileName(),0,Qt::CaseInsensitive);
         prevBtn->setEnabled(position>0);
         nextBtn->setEnabled(position>=0&&position+1<neighbors.size());
         for(auto b:{prevBtn,nextBtn})b->setCursor(b->isEnabled()?Qt::PointingHandCursor:Qt::ArrowCursor);
+        if(previewBtn->isChecked()){
+            if(changed)previews.populate(folder,neighbors,position);
+            else {previews.selected=position;previews.reveal();}
+        }
     }
     void step(int dir){
         if(filePath.isEmpty()||position<0)return;
@@ -565,7 +579,7 @@ public:
             int index=position+dir;
             if(load(QDir(folder).absoluteFilePath(neighbors.at(index)),true,true))return;
             neighbors.removeAt(index);
-            updateArrows();
+            updateArrows(true);
         }
     }
     double fit()const{return qMin(double(width())/picture.width(),double(height())/picture.height());}
@@ -596,20 +610,39 @@ public:
         }
         syncLayout();update();
     }
+    void updatePreviewTitle(){
+        const QString title=previewBtn->isChecked()?uiText("隐藏预览","Hide previews"):uiText("显示预览","Show previews");
+        previewBtn->setText(title);previewBtn->setAccessibleName(title);previewBtn->setToolTip(title);
+    }
+    void syncPreviews(){
+        if(!previewBtn->isChecked()||picture.isNull()||!isVisible()||isMinimized()||windowOpacity()==0){
+            previews.hide();return;
+        }
+        // At the right edge float inside the canvas, clear of the controls.
+        // Never move or shrink the viewer to make space for the strip.
+        const int outside=x()+width()+Previews::gap;
+        const int right=screen()->availableGeometry().right()+1;
+        const bool inside=outside+Previews::panelWidth>right;
+        const int w=inside?qMin(Previews::panelWidth,width()-166):Previews::panelWidth;
+        const int left=inside?qMin(x()+width()-104,right)-w:outside;
+        previews.setGeometry(left,y(),w,height());
+        if(!previews.isVisible())previews.show();
+    }
     void syncLayout(){
         const bool empty=picture.isNull();
         closeBtn->kind=minus->kind=empty?Round:OnImage;
-        viewport=empty||customFrame?rect():imageBounds().toAlignedRect().intersected(rect());
         openBtn->setVisible(empty);openBtn->setGeometry(width()/2-92,219,184,48);
         const int d=width()<390?32:38;
         int y=empty?24:12;
         int x=width()-(empty?24:12)-d;
         closeBtn->setGeometry(x,y,d,d);minus->setGeometry(x-d-6,y,d,d);
+        previewBtn->setGeometry(12,12,d,d);
         const int side=height()<200?36:46;
         int top=qMax(74,(height()-side)/2);
         prevBtn->setGeometry(12,top,side,side);
         nextBtn->setGeometry(width()-12-side,top,side,side);
         grip->setGeometry(width()-44,height()-44,36,36);
+        syncPreviews();
         syncHover(mapFromGlobal(QCursor::pos()));
     }
     Qt::Edges edgesAt(QPoint pt)const{
@@ -661,11 +694,10 @@ public:
     void syncHover(QPoint pos){
         updateEdges(pos);
         bool empty=picture.isNull();
-        bool hover=resizeEdges||hotEdges||grip->moving||viewport.contains(pos)||(grip->isVisible()&&grip->geometry().contains(pos));
-        for(auto b:{prevBtn,nextBtn,minus,closeBtn})
-            hover|=b->isVisible()&&b->geometry().contains(pos);
+        const bool hover=resizeEdges||hotEdges||grip->moving||rect().contains(pos);
         if(frameHover!=hover){frameHover=hover;update();}
         prevBtn->setVisible(!empty&&hover);nextBtn->setVisible(!empty&&hover);
+        previewBtn->setVisible(!empty&&hover);
         grip->setVisible(!empty&&hover);
         closeBtn->setVisible(empty||hover);minus->setVisible(empty||hover);
     }
@@ -676,8 +708,10 @@ public:
         if(!pendingUpdate.version.isEmpty())QTimer::singleShot(0,this,&Viewer::showPendingUpdate);
     }
     void hideEvent(QHideEvent*)override{
+        previews.hide();
         hoverTimer.stop();dragging=panning=false;resizeEdges={};updateEdges({-1,-1});
     }
+    void moveEvent(QMoveEvent*)override{syncPreviews();}
     void resizeEvent(QResizeEvent*)override{syncLayout();}
     void wheelEvent(QWheelEvent*e)override{
         if(!picture.isNull()&&!resizeEdges)setZoom(zoom*std::pow(1.18,e->angleDelta().y()/120.),e->position().toPoint());

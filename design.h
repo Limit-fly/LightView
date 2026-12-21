@@ -6,7 +6,7 @@ namespace ui {
 const QColor ink("#25243b"), muted("#68677e"), purple("#6252c6"), lilac("#ebe7ff"), pale("#f4f2fc"), paper("#fbfaff"), danger("#b43049");
 enum Glyph { None, Close, Minus, Photo, Folder, Quit, Hide, Info, Gear, Tick, Pin, Prev, Next,
     Grip, Pencil, Snip, BoxTool, Oval, PointerTool, TypeTool, BackStep, ForwardStep, Duplicate, Export,
-    SelectMark, LineMark, Highlight, NumberMark, Pixelate, PaletteDot, RemoveMark, SaveDisk, LongShot, Download };
+    SelectMark, LineMark, Highlight, NumberMark, Pixelate, PaletteDot, RemoveMark, SaveDisk, LongShot, Download, Thumbnails };
 inline QFont lvFont(int px,int weight=400) {
     QFont f(english?"Segoe UI":"Microsoft YaHei UI");
     f.setPixelSize(px); f.setWeight(QFont::Weight(weight)); return f;
@@ -26,6 +26,10 @@ inline void lvIcon(QPainter &p,Glyph glyph,QPointF mid,qreal size,QColor c) {
     auto line=[&](qreal a,qreal b,qreal x,qreal y){p.drawLine(QPointF(a,b),QPointF(x,y));};
     auto circle=[&](qreal x,qreal y,qreal r){p.drawEllipse(QPointF(x,y),r,r);};
     switch(glyph) {
+    case Thumbnails:
+        p.drawRoundedRect(QRectF(2,3,20,18),3,3);
+        line(14,3,14,21);line(14,9,22,9);line(14,15,22,15);
+        line(2,16,7,11);line(7,11,14,18);circle(10,8,1);break;
     case Download:
         line(12,3,12,15);line(7,10,12,15);line(12,15,17,10);
         line(4,16,4,20);line(4,20,20,20);line(20,20,20,16);break;
@@ -122,6 +126,7 @@ public:
             else {fg=muted;bg=h?lilac:pale;}
             bool nav=mark==Prev||mark==Next;
             if(nav&&h)bg=isDown()?QColor("#5142b2"):purple;
+            if(mark==Thumbnails&&(isChecked()||h))bg=isChecked()&&h?QColor("#5142b2"):purple;
             if(!isEnabled()){bg=QColor(154,154,162,158);fg=QColor(100,100,108);}
             if(mark==Close&&h){bg=kind==OnImage?QColor("#bd3655"):QColor("#ffe4e9");fg=kind==OnImage?QColor(Qt::white):danger;}
             box(p,r,height()/2,bg,kind==OnImage?QColor(255,255,255,70):QColor(Qt::transparent));
