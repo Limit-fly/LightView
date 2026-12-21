@@ -708,6 +708,12 @@ static void checkLanguages(Viewer &v,QApplication &app,QTemporaryDir &temp){
             REQUIRE(english==en&&v.prefs.value("ui/language").toInt()==mode);
             REQUIRE(d->windowTitle()==(en?"Settings":"设置"));
             REQUIRE(d->updateButton->text()==(en?"Check for updates":"检查更新"));
+            REQUIRE(d->startupUpdates->text()==(en?"Check for updates on startup":"启动时自动检查更新"));
+            REQUIRE(d->startupUpdates->isChecked());
+            QTest::mouseClick(d->startupUpdates,Qt::LeftButton);
+            REQUIRE(!v.startupChecksEnabled());
+            QTest::mouseClick(d->startupUpdates,Qt::LeftButton);
+            REQUIRE(QSettings(v.prefs.fileName(),QSettings::IniFormat).value("updates/checkOnStartup").toBool());
             REQUIRE(d->folderButton->text()==(en?"Default save folder":"默认保存位置"));
             REQUIRE(d->folderButton->detail==before);
             REQUIRE(v.filePath==saved&&v.windowTitle()==QFileInfo(saved).fileName()+(en?"  ·  LightView":"  ·  轻览"));
@@ -753,6 +759,65 @@ static void checkLanguages(Viewer &v,QApplication &app,QTemporaryDir &temp){
     REQUIRE(v.filePath==saved);
     qInfo()<<"PASS bilingual settings, live menus, folder shortcuts, location bar and unchanged paths";
 }
+static void checkStartupUpdates(Viewer &v){
+    const QString zh="• 启动时自动检查新版本。\n• 支持稍后提醒或跳过指定版本。\n• 更新后自动恢复设置和桌面贴图。";
+    const QString en="• Check for new versions at startup.\n• Remind me later or skip a specific release.\n• Restore settings and pins after updating.";
+    const QString version="1.10.4";
+    int requests=0;
+    QString offered=version;
+    bool offline=false;
+    UpdateDialog::simulateRequest=[&](UpdateDialog &d,const QUrl &url){
+        ++requests;
+        REQUIRE(url.toString()==Release::base()+"latest/download/LightView-update.json");
+        if(offline){d.fail("offline");return;}
+        d.manifest=QJsonDocument(QJsonObject{{"version",offered},{"size",17817179},
+            {"sha256",QString(64,'a')},{"notes",QJsonObject{{"zh_CN",zh},{"en",en}}}}).toJson();
+        d.readManifest();
+    };
+    auto launch=[&]{
+        v.startupCheckHandled=false;
+        v.checkAtStartup();v.checkAtStartup();
+    };
+    v.prefs.setValue("updates/checkOnStartup",false);
+    launch();REQUIRE(!requests&&!v.startupProbe);
+    v.prefs.setValue("updates/checkOnStartup",true);
+    offline=true;launch();offline=false;
+    REQUIRE(requests==1&&!v.startupProbe&&v.pendingUpdate.version.isEmpty());
+    offered=qApp->applicationVersion();launch();
+    REQUIRE(requests==2&&v.pendingUpdate.version.isEmpty());
+    offered=version;
+    auto expectOffer=[&](bool suppress){
+        bool shown=false;
+        QTimer::singleShot(80,&v,[&]{
+            auto d=dynamic_cast<UpdateDialog*>(QApplication::activeModalWidget());
+            REQUIRE(d&&d->state==UpdateDialog::Available&&d->headline.contains(offered));
+            REQUIRE(d->changes->toPlainText()==(english?en:zh));
+            REQUIRE(d->primary->text()==(english?"Update now":"立即更新"));
+            REQUIRE(d->secondary->text()==(english?"Remind me later":"稍后提醒"));
+            REQUIRE(!d->skip->isChecked());
+            if(suppress)QTest::mouseClick(d->skip,Qt::LeftButton);
+            if(offered==version)snapshot(*d,QString(suppress?"skip-":"startup-")+(english?"en":"zh"));
+            shown=true;QTest::mouseClick(d->secondary,Qt::LeftButton);
+        });
+        launch();QTest::qWait(150);
+        REQUIRE(shown&&!v.inDialog&&v.pendingUpdate.version.isEmpty());
+    };
+    expectOffer(false);
+    REQUIRE(!v.prefs.contains("updates/skippedVersion"));
+    expectOffer(true);
+    REQUIRE(QSettings(v.prefs.fileName(),QSettings::IniFormat).value("updates/skippedVersion").toString()==version);
+    launch();QTest::qWait(50);
+    REQUIRE(!QApplication::activeModalWidget()&&v.pendingUpdate.version.isEmpty());
+    UpdateDialog manual(&v,&v.prefs);manual.check();
+    REQUIRE(manual.state==UpdateDialog::Available&&manual.skip->isChecked());
+    offered="1.11.0";expectOffer(false);
+    v.inDialog=true;launch();QTest::qWait(30);
+    REQUIRE(!v.pendingUpdate.version.isEmpty()&&!QApplication::activeModalWidget());
+    v.cancelStartupCheck();v.inDialog=false;
+    v.prefs.remove("updates/skippedVersion");v.prefs.sync();
+    UpdateDialog::simulateRequest=nullptr;
+    qInfo()<<"PASS startup check, offline, current, localized notes, remind later, skip version, manual check and deferred prompt";
+}
 static void checkUpdateDialog(Viewer &viewer,QTemporaryDir &temp){
     UpdateDialog d(&viewer);
     d.destination=temp.filePath("updates");
@@ -766,7 +831,7 @@ static void checkUpdateDialog(Viewer &viewer,QTemporaryDir &temp){
     REQUIRE(Release::parse(QByteArray(d.manifest).replace("1.10.0","1.10.0-test")).version.isEmpty());
     REQUIRE(!Release::trusted(QUrl("http://github.com/"))&&!Release::trusted(QUrl("https://github.com.invalid/")));
     REQUIRE(Release::trusted(d.latest.archive()));
-    REQUIRE(d.primary->text().startsWith(english?"Update":"更新"));
+    REQUIRE(d.primary->text()==(english?"Update now":"立即更新"));
     d.show();QTest::qWait(60);
     auto shot=[&](QString name){snapshot(d,name+(english?"-en":"-zh"));};
     shot("available");checkSettingsDrag(d,&d);
@@ -844,9 +909,16 @@ static void startFixture(Viewer &viewer,const QStringList &args,bool restarting)
             auto pin=new DesktopPin(pixels,QRect(30,30,50,40),viewer.screen(),&viewer.prefs);
             Mark m;m.type=TypeTool;m.text="中文 Test";pin->marks<<m;pin->show();
             UpdateDialog d(&viewer);
-            d.filePath=args.at(2);d.latest.sha256=QByteArray::fromHex(args.at(3).toLatin1());
-            d.latest.version=qApp->applicationVersion();d.setState(UpdateDialog::Preparing);
-            QTimer::singleShot(10,&d,[&]{viewer.installUpdate(d);if(!viewer.leaving)d.reject();});
+            d.latest.size=QFileInfo(args.at(2)).size();d.latest.sha256=QByteArray::fromHex(args.at(3).toLatin1());
+            d.latest.version=qApp->applicationVersion();d.setState(UpdateDialog::Available);
+            UpdateDialog::simulateRequest=[&](UpdateDialog &dialog,const QUrl &url){
+                REQUIRE(url==d.latest.archive()&&dialog.state==UpdateDialog::Downloading);
+                QFile file(args.at(2));REQUIRE(file.open(QIODevice::ReadOnly));
+                while(!file.atEnd())dialog.receive(file.read(256*1024));
+                dialog.finishFile();
+            };
+            d.verified=[&](UpdateDialog &dialog){viewer.installUpdate(dialog);};
+            QTimer::singleShot(10,&d,[&]{d.primary->click();if(!viewer.leaving)d.reject();});
             d.exec();
             if(!viewer.leaving){recordFixture(d.detail);QCoreApplication::exit(10);}
         });
@@ -884,6 +956,7 @@ int runTests(QApplication &app,const QStringList &input){
     REQUIRE(v.load(args.at(1)));app.processEvents();v.hoverTimer.stop();
     REQUIRE(v.picture.size()==QSize(7584,3752));
     checkLanguages(v,app,temp);
+    checkStartupUpdates(v);
     checkUpdateDialog(v,temp);
     auto leave=[&]{QEvent ev(QEvent::Leave);QApplication::sendEvent(&v,&ev);};
     leave();const QRect corner(12,12,qMin(260,v.width()-120),56);

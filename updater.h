@@ -10,6 +10,11 @@ struct Release {
     QString version;
     qint64 size=0;
     QByteArray sha256;
+    QString chineseNotes,englishNotes;
+    QString notes()const{
+        const QString &text=english?englishNotes:chineseNotes;
+        return text.isEmpty()?uiText("此版本没有提供更新说明。","No release notes were provided for this version."):text;
+    }
     static QString base(){return "https://github.com/Limit-fly/LightView/releases/";}
     QUrl archive()const{return QUrl(base()+"download/v"+version+"/LightView-win64.zip");}
     static Release parse(const QByteArray &bytes){
@@ -21,7 +26,9 @@ struct Release {
         static const QRegularExpression digest(R"(\A[0-9a-fA-F]{64}\z)");
         if(!validVersion.match(version).hasMatch()||!digest.match(hash).hasMatch()||
            size<=0||size>256*1024*1024)return {};
-        return {version,size,QByteArray::fromHex(hash.toLatin1())};
+        const auto notes=data.value("notes").toObject();
+        return {version,size,QByteArray::fromHex(hash.toLatin1()),
+                notes.value("zh_CN").toString().trimmed(),notes.value("en").toString().trimmed()};
     }
     bool newerThan(const QString &current)const{
         return QVersionNumber::fromString(version)>QVersionNumber::fromString(current);
@@ -42,6 +49,10 @@ public:
     std::function<void(UpdateDialog&)> verified;
     QString filePath,headline,detail;
     Button *primary,*secondary;
+    RememberChoice *skip;
+    QPlainTextEdit *changes;
+    QSettings *prefs=nullptr;
+    std::function<void(const Release &)> backgroundResult;
     QNetworkAccessManager network;
     QNetworkReply *active=nullptr;
     QByteArray manifest;
@@ -49,13 +60,27 @@ public:
     QCryptographicHash hash{QCryptographicHash::Sha256};
     qint64 received=0;
 
-    explicit UpdateDialog(QWidget *owner):QDialog(owner,Qt::Dialog|Qt::FramelessWindowHint|Qt::NoDropShadowWindowHint){
+    explicit UpdateDialog(QWidget *owner,QSettings *config=nullptr):QDialog(owner,Qt::Dialog|Qt::FramelessWindowHint|Qt::NoDropShadowWindowHint),prefs(config){
         setAttribute(Qt::WA_TranslucentBackground);
         setFixedSize(460,299);
         setWindowTitle(uiText("检查更新","Check for updates"));
         new SettingsDrag(this);
         button(this,Close,uiText("关闭","Close"),Round,{392,30,36,36},[this]{reject();});
+        skip=new RememberChoice(this,Caption("此版本不再提示","Don't remind me about this version"));
+        skip->setGeometry(30,307,392,37);
+        changes=new QPlainTextEdit(this);
+        changes->setGeometry(46,149,367,118);
+        changes->setReadOnly(true);changes->setFrameShape(QFrame::NoFrame);
+        changes->setAccessibleName(uiText("本次更新内容","What's new"));
+        changes->setContextMenuPolicy(Qt::NoContextMenu);
+        changes->setFont(lvFont(14));
+        changes->setStyleSheet("QPlainTextEdit{background:transparent;color:#34314e;}"
+            "QScrollBar:vertical{width:7px;background:transparent;}"
+            "QScrollBar::handle:vertical{background:#b9b1dd;border-radius:3px;min-height:18px;}"
+            "QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical{height:0;}"
+            "QScrollBar::add-page:vertical,QScrollBar::sub-page:vertical{background:transparent;}");
         secondary=button(this,None,uiText("版本说明","Release notes"),Soft,{36,217,171,46},[this]{
+            if(state==Available){reject();return;}
             if(state==Checking||state==Downloading){reject();return;}
             QDesktopServices::openUrl(QUrl(Release::base()+(latest.version.isEmpty()?"latest":"tag/v"+latest.version)));
         });
@@ -77,10 +102,32 @@ public:
     }
     void done(int result)override{
         if(state==Preparing||state==Restarting)return;
+        if(prefs&&state==Available){
+            if(skip->isChecked())prefs->setValue("updates/skippedVersion",latest.version);
+            else if(prefs->value("updates/skippedVersion").toString()==latest.version)
+                prefs->remove("updates/skippedVersion");
+            prefs->sync();
+        }
         stop();QDialog::done(result);
     }
     void setState(State next,QString error={}){
         state=next;
+        if(backgroundResult&&state!=Checking){
+            auto notify=std::move(backgroundResult);
+            backgroundResult=nullptr;
+            notify(state==Available?latest:Release{});
+            return;
+        }
+        const bool offer=state==Available;
+        const auto center=geometry().center();
+        setFixedSize(460,offer?432:299);
+        if(isVisible())constrain(this,center-rect().center(),screen());
+        primary->move(217,offer?350:217);secondary->move(36,offer?350:217);
+        changes->setVisible(offer);skip->setVisible(offer);
+        if(offer){
+            changes->setPlainText(latest.notes());
+            skip->setChecked(prefs&&prefs->value("updates/skippedVersion").toString()==latest.version);
+        }
         const bool committing=state==Preparing||state==Restarting;
         const bool busy=state==Checking||state==Downloading||committing;
         secondary->setEnabled(!committing);
@@ -97,8 +144,8 @@ public:
             action=uiText("完成","Done");break;
         case Available:
             headline=uiText("发现新版本 ","New version available   ")+latest.version;
-            detail=uiText("下载后将自动安装并重启轻览。设置和桌面贴图会保留。","LightView will install the update and restart. Settings and pins will be restored.");
-            action=uiText("更新","Update")+QString("  ·  %1 MB").arg(latest.size/1000000.,0,'f',1);break;
+            detail=uiText("更新后自动重启，保留设置和贴图。","Restarts automatically and keeps settings and pins.");
+            action=uiText("立即更新","Update now");break;
         case Downloading:
             headline=uiText("正在下载版本 ","Downloading version ")+latest.version;
             detail=uiText("下载完成后将自动校验、安装并重启。","LightView will verify the download, install it and restart.");
@@ -115,7 +162,8 @@ public:
             headline=uiText("更新未完成","Update unsuccessful");detail=error;
             action=uiText("重试","Retry");break;
         }
-        secondary->setText(busy?uiText("取消","Cancel"):uiText("版本说明","Release notes"));
+        secondary->setText(offer?uiText("稍后提醒","Remind me later"):
+                           busy?uiText("取消","Cancel"):uiText("版本说明","Release notes"));
         secondary->setAccessibleName(secondary->text());
         primary->setText(action);primary->setAccessibleName(action);primary->setEnabled(!busy);
         primary->setAccessibleDescription(headline+" "+detail);
@@ -167,7 +215,13 @@ public:
         setState(Preparing);
         if(verified)verified(*this);
     }
+#ifdef LIGHTVIEW_CHECKS
+    inline static std::function<void(UpdateDialog&,const QUrl &)> simulateRequest;
+#endif
     void request(const QUrl &url){
+#ifdef LIGHTVIEW_CHECKS
+        if(simulateRequest){simulateRequest(*this,url);return;}
+#endif
         QNetworkRequest req(url);
         req.setHeader(QNetworkRequest::UserAgentHeader,"LightView/"+qApp->applicationVersion());
         req.setRawHeader("Cache-Control","no-cache");
@@ -200,6 +254,14 @@ public:
         box(p,{36,30,40,40},14,lilac);lvIcon(p,state==Restarting||state==Current?Tick:Info,{56,50},22,purple);
         label(p,{88,27,280,26},windowTitle(),19,ink,600);
         label(p,{89,53,280,19},uiText("当前版本 ","Current version ")+current,12,muted);
+        if(state==Available){
+            box(p,{35,84,390,192},18,pale);
+            label(p,{50,94,273,27},headline,16,ink,600);
+            label(p,{322,94,88,27},QString("%1 MB").arg(latest.size/1000000.,0,'f',1),13,purple,600,Qt::AlignRight|Qt::AlignVCenter);
+            label(p,{50,122,360,23},uiText("本次更新内容","What's new"),13,purple,600);
+            label(p,{39,280,380,26},detail,13,muted);
+            return;
+        }
         box(p,{35,84,390,119},18,pale);
         label(p,{50,93,359,27},headline,16,state==Failed?danger:ink,600);
         p.setFont(lvFont(14));p.setPen(muted);

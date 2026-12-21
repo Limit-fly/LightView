@@ -6,7 +6,7 @@
 int main(int argc,char **argv){
     QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
     QApplication a(argc,argv);
-    a.setApplicationName("LightView");a.setApplicationVersion("1.10.2");
+    a.setApplicationName("LightView");a.setApplicationVersion("1.10.3");
     a.setWindowIcon(QIcon(":/app.png"));a.setQuitOnLastWindowClosed(false);
     a.setFont(ui::lvFont(14));
     const auto args=a.arguments();
@@ -70,6 +70,8 @@ int main(int argc,char **argv){
     }
 #ifdef LIGHTVIEW_CHECKS
     startFixture(viewer,args,restarting);
+#else
+    if(!restarting)QTimer::singleShot(1500,&viewer,&ui::Viewer::checkAtStartup);
 #endif
     return a.exec();
 }

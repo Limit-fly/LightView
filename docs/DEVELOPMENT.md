@@ -93,23 +93,23 @@ try {
 
 ```powershell
 ./tests/upgrade.ps1 -Portable ./portable -Checks ./checks/staging/ViewerChecks.exe
-./checks/staging/ViewerChecks.exe --unpack-test ./LightView-win64.zip 1.10.2
+./checks/staging/ViewerChecks.exe --unpack-test ./LightView-win64.zip 1.10.3
 ```
 
 ## 发布更新
 
-更新只在用户操作时发起。查询地址为 `https://github.com/Limit-fly/LightView/releases/latest/download/LightView-update.json`。软件按数字比较三段版本号，并从同一仓库的精确版本标签下载 ZIP。不要复用或覆盖已经发布的版本。下载大小上限为 256 MiB。
+默认在启动时异步查询一次，`updates/checkOnStartup` 控制开关，`updates/skippedVersion` 记录跳过的版本。自动重启不重复检查。手动查询不受这些选项限制。只有确认更新后才会下载软件包。查询地址为 `https://github.com/Limit-fly/LightView/releases/latest/download/LightView-update.json`。软件按数字比较三段版本号，并从同一仓库的精确版本标签下载 ZIP。不要复用或覆盖已经发布的版本。下载大小上限为 256 MiB。
 
 每次发布时同步修改工程和程序版本、两种语言的说明、第三方说明及发行记录。把 `tls/qschannelbackend.dll` 随包部署，在没有 Qt 开发环境的机器上检查 HTTPS。用下面的命令生成版本文件。新建草稿，上传免安装包、源码包、版本文件和校验清单，核对后发布为最新正式版。
 
 ```powershell
 $version = (Get-Item portable/LightView.exe).VersionInfo.ProductVersion -replace '\.0$', ''
-$file = Get-Item LightView-win64.zip
-@{version=$version;size=$file.Length;sha256=(Get-FileHash $file.FullName).Hash.ToLower()} |
-    ConvertTo-Json -Compress | Set-Content LightView-update.json -Encoding ascii
+./tools/new-update-manifest.ps1 -Version $version -Archive ./LightView-win64.zip
 ```
 
-常规回归测试使用模拟数据，检查版本顺序、错误数据、下载取消、同名保护和校验失败。发布后可单独运行 `ViewerChecks.exe --live-update`，临时模拟旧版本并下载 GitHub 上的正式版进行核验。该测试仅写入临时目录。
+PowerShell 7 脚本从 `docs/RELEASE-v版本号.md` 的简体中文和 English 两节提取以 `- ` 开头的更新条目，分别写入 `notes.zh_CN` 与 `notes.en`。使用 UTF-8 编码，版本文件总大小不得超过 16 KiB。软件仅以纯文本显示当前语言的内容。旧格式没有更新说明时，仍可检查、下载和安装。
+
+常规回归测试使用模拟数据，检查开关、延后、跳过、手动检查、双语更新内容、离线静默、下载取消和校验失败。发布后可单独运行 `ViewerChecks.exe --live-update`，临时模拟旧版本并下载 GitHub 上的正式版进行核验。该测试仅写入临时目录。
 
 ## 制作免安装包
 

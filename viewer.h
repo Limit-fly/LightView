@@ -19,6 +19,9 @@ inline QStringList formats(){
 class Viewer:public QWidget {
 public:
     QSettings prefs;
+    bool startupCheckHandled=false;
+    QPointer<UpdateDialog> startupProbe;
+    Release pendingUpdate;
     CaptureKey captureKey;
 #ifdef LIGHTVIEW_CHECKS
     QImage testDesktop;
@@ -216,12 +219,64 @@ public:
         else if(action==ToTray||action==ExitApp)prefs.setValue("window/closeAction",action==ToTray?"tray":"exit");
         prefs.sync();
     }
+    bool startupChecksEnabled()const{return prefs.value("updates/checkOnStartup",true).toBool();}
+    void cancelStartupCheck(){
+        startupCheckHandled=true;
+        pendingUpdate={};
+        if(startupProbe){
+            startupProbe->backgroundResult=nullptr;
+            startupProbe->stop();
+            startupProbe->deleteLater();
+            startupProbe=nullptr;
+        }
+    }
+    void checkAtStartup(){
+        if(startupCheckHandled||leaving)return;
+        startupCheckHandled=true;
+        if(!startupChecksEnabled())return;
+        auto probe=new UpdateDialog(this);
+        startupProbe=probe;
+        probe->backgroundResult=[this,probe](const Release &release){
+            startupProbe=nullptr;
+            probe->deleteLater();
+            if(!release.version.isEmpty()){
+                pendingUpdate=release;
+                QTimer::singleShot(0,this,&Viewer::showPendingUpdate);
+            }
+        };
+        probe->check();
+    }
+    void showPendingUpdate(){
+        if(leaving||pendingUpdate.version.isEmpty())return;
+        if(!startupChecksEnabled()||!pendingUpdate.newerThan(qApp->applicationVersion())||
+           pendingUpdate.version==prefs.value("updates/skippedVersion").toString()){
+            pendingUpdate={};return;
+        }
+        if(!isVisible()||isMinimized())return; // resume from restore/show
+        if(inDialog||QApplication::activeModalWidget()||QApplication::activePopupWidget()||
+           QApplication::mouseButtons()!=Qt::NoButton){
+            QTimer::singleShot(600,this,&Viewer::showPendingUpdate);
+            return;
+        }
+        QScopedValueRollback<bool> guard(inDialog,true);
+        UpdateDialog dialog(this,&prefs);
+        dialog.verified=[this](UpdateDialog &d){installUpdate(d);};
+        dialog.latest=std::exchange(pendingUpdate,Release{});
+        dialog.setState(UpdateDialog::Available);
+        constrain(&dialog,geometry().center()-dialog.rect().center(),screen());
+        dialog.exec();
+    }
     int sheet(Page page,QString msg={}){
         if(inDialog)return 0;
         QScopedValueRollback<bool> guard(inDialog,true);
         const bool here=isVisible()&&!isMinimized();
         Sheet d(page,here?this:nullptr,msg,closeAction());
         if(page==Settings){
+            d.startupUpdates->setChecked(startupChecksEnabled());
+            connect(d.startupUpdates,&QCheckBox::toggled,&d,[this](bool enabled){
+                prefs.setValue("updates/checkOnStartup",enabled);prefs.sync();
+                if(!enabled)cancelStartupCheck();
+            });
             connect(&d.closeOptions,&QButtonGroup::idClicked,&d,[this](int id){saveCloseAction(id);});
             connect(&d.languages,&QButtonGroup::idClicked,&d,[this,&d](int id){
                 prefs.setValue("ui/language",id);prefs.sync();
@@ -231,7 +286,8 @@ public:
             });
         }
         if(d.updateButton)connect(d.updateButton,&QAbstractButton::clicked,&d,[this,&d]{
-            UpdateDialog dialog(&d);
+            cancelStartupCheck();
+            UpdateDialog dialog(&d,&prefs);
             dialog.verified=[this](UpdateDialog &dialog){installUpdate(dialog);};
             constrain(&dialog,d.geometry().center()-dialog.rect().center(),d.screen());
             dialog.check();
@@ -503,7 +559,10 @@ public:
     }
     void enterEvent(QEnterEvent*e)override{syncHover(e->position().toPoint());}
     void leaveEvent(QEvent*)override{syncHover({-1,-1});}
-    void showEvent(QShowEvent*)override{hoverTimer.start();syncLayout();}
+    void showEvent(QShowEvent*)override{
+        hoverTimer.start();syncLayout();
+        if(!pendingUpdate.version.isEmpty())QTimer::singleShot(0,this,&Viewer::showPendingUpdate);
+    }
     void hideEvent(QHideEvent*)override{
         hoverTimer.stop();dragging=panning=false;resizeEdges={};updateEdges({-1,-1});
     }

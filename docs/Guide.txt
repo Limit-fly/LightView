@@ -1,4 +1,4 @@
-LightView 1.10.2 for Windows x64
+LightView 1.10.3 for Windows x64
 
 Getting started
   Extract the entire archive and run LightView.exe. Keep the libraries and plugin folders together.
@@ -6,7 +6,10 @@ Getting started
   LightView uses a single instance. Launching it again brings back the existing window.
 
 Installing an update
-  Click Check for updates in Settings or About. Confirm the version and size, then click Update.
+  Check for updates on startup is on by default. Turn it off at the bottom of Settings.
+  If a newer version is available, read the release notes and click Update now to install it.
+  Remind me later waits until next launch. Select Don't remind me about this version to skip it.
+  Manual checks in Settings or About still show the skipped version.
   You can cancel the download. After verification LightView extracts the package, closes, updates
   the program files in place and restarts. Settings, the current image and pins are restored.
   Keep the program folder writable. If a file is locked, LightView tries to restore the old version.

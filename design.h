@@ -320,7 +320,8 @@ enum Page{Confirm,Settings,About,Error};
 enum CloseAction{AskOnClose=0,ToTray=1,ExitApp=2};
 class RememberChoice final:public QCheckBox {
 public:
-    explicit RememberChoice(QWidget *owner):QCheckBox(uiText("记住我的选择，下次不再询问","Remember my choice"),owner){
+    explicit RememberChoice(QWidget *owner,Caption caption=Caption("记住我的选择，下次不再询问","Remember my choice")):QCheckBox(owner){
+        onLanguageChanged(this,[this,caption]{setText(caption.text());setAccessibleName(text());});
         setCursor(Qt::PointingHandCursor);setFont(lvFont(14));
     }
     bool hitButton(const QPoint &pos)const override{return rect().contains(pos);}
@@ -336,12 +337,12 @@ public:
 class Sheet:public QDialog {
 public:
     Page page;QString message;
-    RememberChoice *remember=nullptr;
+    RememberChoice *remember=nullptr,*startupUpdates=nullptr;
     QButtonGroup closeOptions,languages;
     Button *updateButton=nullptr,*formatButton=nullptr,*keyButton=nullptr,*folderButton=nullptr;
     Sheet(Page type,QWidget *parent,QString msg={},CloseAction action=AskOnClose):QDialog(parent,Qt::Dialog|Qt::FramelessWindowHint|Qt::NoDropShadowWindowHint),page(type),message(msg){
         setAttribute(Qt::WA_TranslucentBackground);setWindowIcon(qApp->windowIcon());
-        setFixedSize(416,type==Settings?558:type==About?326:type==Error?254:282);
+        setFixedSize(416,type==Settings?606:type==About?326:type==Error?254:282);
         auto title=QStringList{uiText("关闭轻览","Close LightView"),uiText("设置","Settings"),uiText("关于轻览","About LightView"),uiText("无法打开图片","Cannot open image")}.at(page);
         setWindowTitle(title);
         button(this,Close,Caption("关闭","Close"),Round,{351,29,36,36},[this]{reject();});
@@ -352,6 +353,8 @@ public:
         } else if(page==Settings) {
             new SettingsDrag(this);
             updateButton=new Button(this,None,Caption("检查更新","Check for updates"),Soft,{188,29,153,36});
+            startupUpdates=new RememberChoice(this,Caption("启动时自动检查更新","Check for updates on startup"));
+            startupUpdates->setGeometry(30,532,348,37);
             onLanguageChanged(this,[this]{setWindowTitle(uiText("设置","Settings"));update();});
             auto options=[this](QButtonGroup &group,int y,int current,QList<Caption> names){
                 for(int i=0;i<names.size();++i){
