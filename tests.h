@@ -755,6 +755,9 @@ static void checkLanguages(Viewer &v,QApplication &app,QTemporaryDir &temp){
             REQUIRE(d->updateButton->text()==(en?"Check for updates":"检查更新"));
             REQUIRE(d->startupUpdates->text()==(en?"Check for updates on startup":"启动时自动检查更新"));
             REQUIRE(d->startupUpdates->isChecked());
+            REQUIRE(d->autoDownload->text()==(en?"Download updates in the background":"自动后台下载更新"));
+            REQUIRE(!d->autoDownload->isChecked()&&!d->autoDownload->geometry().intersects(d->startupUpdates->geometry()));
+            REQUIRE(!d->autoDownload->geometry().intersects(d->loginStartup->geometry()));
             REQUIRE(d->loginStartup->text()==(en?"Start in the tray when I sign in":"开机自动启动并隐藏到托盘"));
             REQUIRE(!d->loginStartup->isChecked()&&!d->loginStartup->geometry().intersects(d->startupUpdates->geometry()));
             REQUIRE(LoginStartup::command("C:/有 空格/LightView.exe")=="\"C:\\有 空格\\LightView.exe\" --tray");
@@ -817,7 +820,7 @@ static void checkLanguages(Viewer &v,QApplication &app,QTemporaryDir &temp){
 static void checkStartupUpdates(Viewer &v){
     const QString zh="• 启动时自动检查新版本。\n• 支持稍后提醒或跳过指定版本。\n• 更新后自动恢复设置和桌面贴图。";
     const QString en="• Check for new versions at startup.\n• Remind me later or skip a specific release.\n• Restore settings and pins after updating.";
-    const QString version="1.10.7";
+    const QString version="1.10.8";
     int requests=0;
     QString offered=version;
     bool offline=false;
@@ -900,6 +903,84 @@ static void checkStartupUpdates(Viewer &v){
     UpdateDialog::simulateRequest=nullptr;
     qInfo()<<"PASS startup check, offline, current, localized notes, remind later, skip version, manual check and deferred prompt";
 }
+static void checkAutomaticUpdate(QTemporaryDir &temp){
+    const auto ini=temp.filePath("auto.ini");
+    const auto destination=temp.filePath("auto downloads");
+    const auto mode=languageMode;
+    QSettings config(ini,QSettings::IniFormat);
+    config.setValue("ui/language",int(mode));config.sync();
+    const QByteArray payload(60000,'A');
+    const auto hash=QCryptographicHash::hash(payload,QCryptographicHash::Sha256);
+    const QString version="1.10.8";
+    const QString zh="• 更新包会在后台下载。\n• 可从托盘查看下载进度。\n• 校验完成后由你选择安装时间。";
+    const QString en="• Downloads run in the background.\n• View progress from the tray.\n• Choose when to install after verification.";
+    int checks=0,downloads=0,installs=0;
+    UpdateDialog::simulateRequest=[&](UpdateDialog &task,const QUrl &url){
+        if(task.state==UpdateDialog::Checking){
+            ++checks;
+            QTimer::singleShot(20,&task,[&,d=&task]{
+                d->manifest=QJsonDocument(QJsonObject{{"version",version},{"size",payload.size()},
+                    {"sha256",QString::fromLatin1(hash.toHex())},{"notes",QJsonObject{{"zh_CN",zh},{"en",en}}}}).toJson();
+                d->readManifest();
+            });
+        }else{
+            REQUIRE(!task.isVisible()&&task.state==UpdateDialog::Downloading&&task.automatic);
+            REQUIRE(url==task.latest.archive()&&task.destination==destination);
+            ++downloads;task.receive(payload.left(20000));
+        }
+    };
+    {
+        Viewer first(ini);
+        QTimer::singleShot(60,&first,[&]{
+            auto s=dynamic_cast<Sheet*>(QApplication::activeModalWidget());
+            REQUIRE(s&&s->autoDownload&&!s->autoDownload->isChecked());
+            QTest::mouseClick(s->autoDownload,Qt::LeftButton);
+            REQUIRE(s->autoDownload->isChecked()&&s->startupUpdates->isChecked());
+            snapshot(*s,english?"auto-setting-en":"auto-setting-zh");s->reject();
+        });
+        first.settings();
+    }
+    REQUIRE(QSettings(ini,QSettings::IniFormat).value("updates/autoDownload").toBool());
+    {
+        Viewer v(ini);
+        auto &task=v.updateTask;
+        task.destination=destination;
+        task.installRequested=[&](UpdateDialog&){++installs;};
+        v.prefs.setValue("updates/skippedVersion",version);
+        v.checkAtStartup();QTest::qWait(150);
+        REQUIRE(checks==1&&downloads==0&&v.pendingUpdate.version.isEmpty());
+        v.prefs.remove("updates/skippedVersion");
+        v.prefs.setValue("updates/checkOnStartup",false);
+        v.startupCheckHandled=false;v.checkAtStartup();REQUIRE(checks==1);
+        v.prefs.setValue("updates/checkOnStartup",true);
+        v.startupCheckHandled=false;v.checkAtStartup();QTest::qWait(150);
+        REQUIRE(!v.isVisible()&&!task.isVisible()&&task.received==20000&&v.progressItem->isEnabled());
+        REQUIRE(v.canCapture()&&downloads==1&&checks==2&&!QApplication::activeModalWidget());
+        v.inDialog=true;
+        task.receive(payload.mid(20000));task.finishFile();QTest::qWait(70);
+        REQUIRE(!task.isVisible()&&task.state==UpdateDialog::Ready&&installs==0);
+        v.inDialog=false;QTest::qWait(650);
+        REQUIRE(!v.isVisible()&&task.isVisible()&&!task.isModal()&&task.headline.contains(version));
+        REQUIRE(task.changes->isVisible()&&task.changes->toPlainText()==(english?en:zh));
+        REQUIRE(task.primary->text()==(english?"Install now":"立即安装"));
+        snapshot(task,english?"auto-ready-en":"auto-ready-zh");
+        task.secondary->click();REQUIRE(installs==0&&QFileInfo(task.filePath).size()==payload.size());
+    }
+    {
+        Viewer manual(ini);
+        auto &task=manual.updateTask;
+        task.destination=destination;
+        manual.prefs.setValue("updates/checkOnStartup",false);
+        manual.checkAtStartup();REQUIRE(checks==2);
+        QTimer::singleShot(1500,&task,[&]{if(task.isVisible())task.reject();});
+        manual.openUpdate();QTest::qWait(80);
+        REQUIRE(checks==3&&downloads==1&&task.isVisible()&&task.state==UpdateDialog::Ready);
+        REQUIRE(task.manualOnly->isChecked()&&task.changes->isVisible()&&!task.isModal());
+        task.reject();
+    }
+    UpdateDialog::simulateRequest=nullptr;
+    qInfo()<<"PASS automatic background download, tray startup, skip, manual-only, deferred localized confirmation, reuse without install";
+}
 static void checkBackgroundDownload(Viewer &v,QTemporaryDir &temp){
     auto &d=v.updateTask;
     const auto originalDir=d.destination;
@@ -914,7 +995,7 @@ static void checkBackgroundDownload(Viewer &v,QTemporaryDir &temp){
     UpdateDialog::simulateRequest=[&](UpdateDialog &task,const QUrl &url){
         ++requests;
         if(task.state==UpdateDialog::Checking){
-            task.latest={"1.10.7",payload.size(),QCryptographicHash::hash(payload,QCryptographicHash::Sha256),{},{}};
+            task.latest={"1.10.8",payload.size(),QCryptographicHash::hash(payload,QCryptographicHash::Sha256),{},{}};
             task.setState(UpdateDialog::Available);
         }else{
             REQUIRE(url==task.latest.archive()&&task.state==UpdateDialog::Downloading);
@@ -983,7 +1064,7 @@ static void checkBackgroundDownload(Viewer &v,QTemporaryDir &temp){
 }
 static void checkResume(QTemporaryDir &temp){
     const QByteArray bytes(80000,'x');
-    Release rel{"1.10.7",bytes.size(),QCryptographicHash::hash(bytes,QCryptographicHash::Sha256),{},{}};
+    Release rel{"1.10.8",bytes.size(),QCryptographicHash::hash(bytes,QCryptographicHash::Sha256),{},{}};
     const auto dir=temp.filePath("portable app/updates");
     const auto name="LightView-"+rel.version+"-"+QString::fromLatin1(rel.sha256.toHex())+".part";
     const auto part=dir+"/"+name;
@@ -1259,6 +1340,7 @@ int runTests(QApplication &app,const QStringList &input){
     checkUpdateDialog(v,temp);
     checkResume(temp);
     checkBackgroundDownload(v,temp);
+    checkAutomaticUpdate(temp);
     // The standalone transfer windows temporarily own keyboard focus.
     v.raise();v.activateWindow();v.setFocus();QTest::qWait(120);
     auto leave=[&]{QEvent ev(QEvent::Leave);QApplication::sendEvent(&v,&ev);};

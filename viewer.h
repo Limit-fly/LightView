@@ -273,7 +273,7 @@ public:
         }
     }
     void checkAtStartup(){
-        if(startupCheckHandled||leaving)return;
+        if(startupCheckHandled||leaving||hasUpdateTask())return;
         startupCheckHandled=true;
         if(!startupChecksEnabled())return;
         auto probe=new UpdateDialog(this);
@@ -294,6 +294,11 @@ public:
            pendingUpdate.version==prefs.value("updates/skippedVersion").toString()){
             pendingUpdate={};return;
         }
+        if(hasUpdateTask()){pendingUpdate={};return;}
+        if(updateTask.shouldAutoDownload(pendingUpdate)){
+            updateTask.startAutomatic(std::exchange(pendingUpdate,Release{}));
+            return;
+        }
         if(!isVisible()||isMinimized())return; // resume from restore/show
         if(inDialog||QApplication::activeModalWidget()||QApplication::activePopupWidget()||
            QApplication::mouseButtons()!=Qt::NoButton){
@@ -304,7 +309,8 @@ public:
     }
     bool hasUpdateTask()const{
         return updateTask.state==UpdateDialog::Downloading||updateTask.state==UpdateDialog::Paused||
-               updateTask.state==UpdateDialog::Ready||(updateTask.state==UpdateDialog::Failed&&updateTask.retryDownload);
+               updateTask.state==UpdateDialog::Ready||
+               (updateTask.state==UpdateDialog::Failed&&(updateTask.retryDownload||updateTask.automatic));
     }
     void notifyDownload(){
         if(leaving||updateTask.isVisible())return;
@@ -313,6 +319,7 @@ public:
             updateNotice.start(500);return;
         }
         if(updateTask.state==UpdateDialog::Failed){
+            if(updateTask.automatic)return;
             tray.showMessage(uiText("轻览 · 更新未完成","LightView · Update unsuccessful"),updateTask.detail,QSystemTrayIcon::Warning);
             return;
         }
@@ -334,7 +341,13 @@ public:
         updateTask.setAttribute(Qt::WA_ShowWithoutActivating,false);
         updateTask.setModal(false);
         if(!hasUpdateTask()){
-            if(offer.version.isEmpty())updateTask.check();
+            if(offer.version.isEmpty()){
+                updateTask.check();
+                if(updateTask.automatic){
+                    if(origin)origin->reject();
+                    return;
+                }
+            }
             else{
                 updateTask.latest=std::move(offer);
                 updateTask.setState(UpdateDialog::Available);
@@ -366,6 +379,11 @@ public:
                 error.exec();
             });
             d.startupUpdates->setChecked(startupChecksEnabled());
+            d.autoDownload->setChecked(prefs.value("updates/autoDownload",false).toBool());
+            connect(d.autoDownload,&QCheckBox::toggled,&d,[this](bool enabled){
+                prefs.setValue("updates/autoDownload",enabled);prefs.sync();
+                if(enabled&&!pendingUpdate.version.isEmpty())showPendingUpdate();
+            });
             connect(d.startupUpdates,&QCheckBox::toggled,&d,[this](bool enabled){
                 prefs.setValue("updates/checkOnStartup",enabled);prefs.sync();
                 if(!enabled)cancelStartupCheck();

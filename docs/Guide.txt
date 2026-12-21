@@ -1,4 +1,4 @@
-LightView 1.10.6 for Windows x64
+LightView 1.10.7 for Windows x64
 
 Getting started
   Extract the entire archive and run LightView.exe. Keep the libraries and plugin folders together.
@@ -7,7 +7,10 @@ Getting started
 
 Installing an update
   Check for updates on startup is on by default. Turn it off at the bottom of Settings.
-  If a newer version is available, read the release notes and click Update now to start the download.
+  Download updates in the background is off by default. Enable it in Settings to download silently.
+  After verification, review the version, size and release notes, then choose Install now or Later.
+  In manual-only mode, LightView checks only on request and still uses your download preference.
+  Skipped releases never download automatically. With this option off, select Update now to download.
   Select Run in background to keep viewing images and taking screenshots. Right-click the tray icon
   and select Download progress to see the transfer again. LightView asks before installing and waits
   until you finish capturing or editing. Select Install now to restart or Later to keep the package.

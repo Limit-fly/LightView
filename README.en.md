@@ -32,7 +32,9 @@ Right-click the tray icon and choose **Capture screen**, or use your capture sho
 
 **Check for updates on startup** is on by default. Turn it off at the bottom of Settings. LightView checks GitHub once in the background and stays quiet if offline or up to date. Prompts wait until you finish capturing or editing.
 
-- Review the version, download size and release notes, then click **Update now** to start downloading. Select **Run in background** to continue viewing images and taking screenshots. Right-click the tray icon and select **Download progress** to return to the same transfer.
+Enable **Download updates in the background** in Settings to download new releases silently. After verification, review the version, size and release notes, then choose **Install now** or **Later**. This option is off by default. In manual-only mode, downloads can start when you check manually. Skipped versions never download automatically.
+
+- With automatic downloads off, review the version, download size and release notes, then click **Update now** to start downloading. Select **Run in background** to continue viewing images and taking screenshots. Right-click the tray icon and select **Download progress** to return to the same transfer.
 - When verification finishes, choose **Install now** to install and restart or **Later** to keep the verified package. The prompt waits until you finish capturing or editing. Reopen **Download progress** to install when ready.
 - **Remind me later** waits until the next launch.
 - Select **Don't remind me about this version** and dismiss the prompt to skip this version only. Later releases still trigger reminders.
@@ -48,7 +50,7 @@ Starting with 1.10.5, the download window shows bytes transferred, total size, p
 - Only one viewer runs per Windows user session. Opening LightView again brings the existing window forward. Files opened in Explorer go to that window.
 - **Upgrading from 1.10.1 or earlier** requires one manual installation. Save your pins, quit from the tray, extract the entire ZIP and start 1.10.2. Older builds do not include the installer.
 
-[1.10.6 release notes](docs/RELEASE-v1.10.6.md) · [1.10.5 release notes](docs/RELEASE-v1.10.5.md) · [1.10.4 release notes](docs/RELEASE-v1.10.4.md) · [1.10.3 release notes](docs/RELEASE-v1.10.3.md) · [1.10.2 release notes](docs/RELEASE-v1.10.2.md) · [1.10.1 release notes](docs/RELEASE-v1.10.1.md#lightview-1101--english) · [1.10.0 release notes](docs/RELEASE-v1.10.0.md#lightview-1100--english)
+[1.10.7 release notes](docs/RELEASE-v1.10.7.md) · [1.10.6 release notes](docs/RELEASE-v1.10.6.md) · [1.10.5 release notes](docs/RELEASE-v1.10.5.md) · [1.10.4 release notes](docs/RELEASE-v1.10.4.md) · [1.10.3 release notes](docs/RELEASE-v1.10.3.md) · [1.10.2 release notes](docs/RELEASE-v1.10.2.md) · [1.10.1 release notes](docs/RELEASE-v1.10.1.md#lightview-1101--english) · [1.10.0 release notes](docs/RELEASE-v1.10.0.md#lightview-1100--english)
 
 ## Viewing and language
 

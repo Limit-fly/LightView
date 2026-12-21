@@ -342,12 +342,12 @@ public:
 class Sheet:public QDialog {
 public:
     Page page;QString message;
-    RememberChoice *remember=nullptr,*startupUpdates=nullptr,*loginStartup=nullptr;
+    RememberChoice *remember=nullptr,*startupUpdates=nullptr,*autoDownload=nullptr,*loginStartup=nullptr;
     QButtonGroup closeOptions,languages;
     Button *updateButton=nullptr,*formatButton=nullptr,*keyButton=nullptr,*folderButton=nullptr;
     Sheet(Page type,QWidget *parent,QString msg={},CloseAction action=AskOnClose):QDialog(parent,Qt::Dialog|Qt::FramelessWindowHint|Qt::NoDropShadowWindowHint),page(type),message(msg){
         setAttribute(Qt::WA_TranslucentBackground);setWindowIcon(qApp->windowIcon());
-        setFixedSize(416,type==Settings?606:type==About?326:type==Error?254:282);
+        setFixedSize(416,type==Settings?645:type==About?326:type==Error?254:282);
         auto title=QStringList{uiText("关闭轻览","Close LightView"),uiText("设置","Settings"),uiText("关于轻览","About LightView"),uiText("无法打开图片","Cannot open image")}.at(page);
         setWindowTitle(title);
         button(this,Close,Caption("关闭","Close"),Round,{351,29,36,36},[this]{reject();});
@@ -360,8 +360,10 @@ public:
             updateButton=new Button(this,None,Caption("检查更新","Check for updates"),Soft,{188,29,153,36});
             startupUpdates=new RememberChoice(this,Caption("启动时自动检查更新","Check for updates on startup"));
             startupUpdates->setGeometry(30,506,348,37);
+            autoDownload=new RememberChoice(this,Caption("自动后台下载更新","Download updates in the background"));
+            autoDownload->setGeometry(30,545,348,37);
             loginStartup=new RememberChoice(this,Caption("开机自动启动并隐藏到托盘","Start in the tray when I sign in"));
-            loginStartup->setGeometry(30,545,348,37);
+            loginStartup->setGeometry(30,584,348,37);
             onLanguageChanged(this,[this]{setWindowTitle(uiText("设置","Settings"));update();});
             auto options=[this](QButtonGroup &group,int y,int current,QList<Caption> names){
                 for(int i=0;i<names.size();++i){

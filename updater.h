@@ -67,7 +67,7 @@ public:
     QElapsedTimer clock;
     QList<QPair<qint64,qint64>> samples;
     double speed=0;
-    bool retryDownload=false;
+    bool retryDownload=false,automatic=false;
 
     explicit UpdateDialog(QWidget *owner,QSettings *config=nullptr):QDialog(owner,Qt::Dialog|Qt::FramelessWindowHint|Qt::NoDropShadowWindowHint),prefs(config){
         setAttribute(Qt::WA_TranslucentBackground);
@@ -138,20 +138,22 @@ public:
     }
     void done(int result)override{
         if(state==Preparing||state==Restarting)return;
-        if(state==Ready||state==Paused){QDialog::done(result);return;}
+        if(state==Paused){QDialog::done(result);return;}
         if(state==Downloading){
             stop();setState(Paused);QDialog::done(result);return;
         }
-        if(prefs&&state==Available){
+        if(prefs&&(state==Available||state==Ready)){
             if(skip->isChecked())prefs->setValue("updates/skippedVersion",latest.version);
             else if(prefs->value("updates/skippedVersion").toString()==latest.version)
                 prefs->remove("updates/skippedVersion");
             prefs->sync();
         }
-        stop();QDialog::done(result);
+        if(state!=Ready)stop();
+        QDialog::done(result);
     }
     void updateReminderControls(){
         skip->setEnabled(!manualOnly->isChecked());
+        if(state==Ready)return;
         secondary->setText(manualOnly->isChecked()?uiText("关闭","Close"):uiText("稍后提醒","Remind me later"));
         secondary->setAccessibleName(secondary->text());
     }
@@ -165,14 +167,16 @@ public:
             return;
         }
         const bool offer=state==Available;
+        const bool releasePage=offer||state==Ready;
         const auto center=geometry().center();
         const bool transfer=state==Downloading;
-        setFixedSize(460,offer?470:transfer?343:299);
+        setFixedSize(460,releasePage?470:transfer?343:299);
         if(isVisible())constrain(this,center-rect().center(),screen());
         primary->move(217,height()-82);secondary->move(36,height()-82);
-        changes->setVisible(offer);skip->setVisible(offer);manualOnly->setVisible(offer);
-        if(offer){
+        changes->setVisible(releasePage);skip->setVisible(releasePage);manualOnly->setVisible(releasePage);
+        if(releasePage){
             changes->setPlainText(latest.notes());
+            changes->verticalScrollBar()->setValue(0);
             skip->setChecked(prefs&&prefs->value("updates/skippedVersion").toString()==latest.version);
             manualOnly->setChecked(prefs&&!prefs->value("updates/checkOnStartup",true).toBool());
         }
@@ -204,8 +208,7 @@ public:
             action=uiText("继续下载","Resume download");break;
         case Ready:
             headline=uiText("版本 %1 已下载并校验","Version %1 is ready").arg(latest.version);
-            detail=uiText("是否立即安装？安装后轻览将重启，保留设置、当前图片和桌面贴图。",
-                          "Install now? LightView will restart and restore settings, the current image and pins.");
+            detail=uiText("是否立即安装？重启后会恢复设置、图片和贴图。","Install now? Your settings, image and pins will be restored.");
             action=uiText("立即安装","Install now");break;
         case Preparing:
             headline=uiText("正在准备安装…","Preparing the update…");
@@ -223,7 +226,7 @@ public:
                            transfer?uiText("暂停下载","Pause download"):offer?uiText("稍后提醒","Remind me later"):
                            busy?uiText("取消","Cancel"):uiText("版本说明","Release notes"));
         secondary->setAccessibleName(secondary->text());
-        if(offer)updateReminderControls();
+        if(releasePage)updateReminderControls();
         primary->setText(action);primary->setAccessibleName(action);primary->setEnabled(transfer||!busy);
         primary->setAccessibleDescription(headline+" "+detail);
         update();
@@ -240,7 +243,7 @@ public:
         fail(uiText("无法读写更新文件，请检查软件目录权限和磁盘空间。","Check free space and write access to the app folder."));
     }
     void check(){
-        stop();latest={};manifest.clear();received=0;retryDownload=false;
+        stop();latest={};manifest.clear();received=0;retryDownload=false;automatic=false;
         setState(Checking);
         request(QUrl(Release::base()+"latest/download/LightView-update.json"));
     }
@@ -250,7 +253,23 @@ public:
             fail(uiText("版本信息无效，请稍后重试或查看版本说明。","Invalid release information. Retry later or open the release notes."));
             return;
         }
-        setState(latest.newerThan(current)?Available:Current);
+        if(!latest.newerThan(current)){setState(Current);return;}
+        // A startup probe only reports metadata. The persistent task owns the file.
+        if(!backgroundResult&&shouldAutoDownload(latest)){
+            startAutomatic(latest);
+            return;
+        }
+        setState(Available);
+    }
+    bool shouldAutoDownload(const Release &release)const{
+        return prefs&&prefs->value("updates/autoDownload",false).toBool()
+            &&release.version!=prefs->value("updates/skippedVersion").toString();
+    }
+    void startAutomatic(Release release){
+        if(isVisible())QDialog::done(Background);
+        latest=std::move(release);
+        automatic=true;
+        if(startFile())requestArchive();
     }
     void resetStats(){
         clock.start();samples={{0,received}};speed=0;
@@ -312,6 +331,7 @@ public:
         resetStats();setState(Downloading);statsTimer.start();return true;
     }
     void download(){
+        automatic=false;
         if((state==Available||state==Paused||retryDownload)&&startFile())requestArchive();
     }
     void requestArchive(){
@@ -435,7 +455,7 @@ public:
         box(p,{36,30,40,40},14,lilac);lvIcon(p,state==Restarting||state==Current||state==Ready?Tick:Info,{56,50},22,purple);
         label(p,{88,27,280,26},windowTitle(),19,ink,600);
         label(p,{89,53,280,19},uiText("当前版本 ","Current version ")+current,12,muted);
-        if(state==Available){
+        if(state==Available||state==Ready){
             box(p,{35,84,390,192},18,pale);
             label(p,{50,94,273,27},headline,16,ink,600);
             label(p,{322,94,88,27},QString("%1 MB").arg(latest.size/1000000.,0,'f',1),13,purple,600,Qt::AlignRight|Qt::AlignVCenter);
