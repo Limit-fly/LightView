@@ -107,7 +107,6 @@ public:
         nextBtn=button(this,Next,Caption("下一张","Next"),OnImage,{},[this]{step(1);});
         previewBtn=button(this,Thumbnails,Caption("",""),OnImage,{},[this]{
             updatePreviewTitle();
-            if(previewBtn->isChecked())previews.populate(folder,neighbors,position);
             syncPreviews();
         });
         previewBtn->setCheckable(true);
@@ -570,10 +569,8 @@ public:
         prevBtn->setEnabled(position>0);
         nextBtn->setEnabled(position>=0&&position+1<neighbors.size());
         for(auto b:{prevBtn,nextBtn})b->setCursor(b->isEnabled()?Qt::PointingHandCursor:Qt::ArrowCursor);
-        if(previewBtn->isChecked()){
-            if(changed)previews.populate(folder,neighbors,position);
-            else {previews.selected=position;previews.reveal();}
-        }
+        if(changed)previews.populate(folder,neighbors);
+        previews.selectImage(position,picture);
     }
     void step(int dir){
         if(filePath.isEmpty()||position<0)return;
@@ -718,6 +715,7 @@ public:
     void leaveEvent(QEvent*)override{syncHover({-1,-1});}
     void showEvent(QShowEvent*)override{
         hoverTimer.start();syncLayout();
+        previews.prepare();
         if(!pendingUpdate.version.isEmpty())QTimer::singleShot(0,this,&Viewer::showPendingUpdate);
     }
     void hideEvent(QHideEvent*)override{

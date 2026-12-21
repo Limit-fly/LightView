@@ -16,18 +16,21 @@ inline void previewCaption(QPainter &p,const QString &text,QRect area,bool align
 }
 // A non-activating companion window keeps the image canvas and its zoom independent.
 class Previews final : public QWidget {
-    QFutureWatcher<QImage> reader;
     QCache<int,QImage> cache{64};
     QString folder;
     QStringList files;
-    int generation=0,readingGeneration=0,reading=-1;
+    QTimer warmup;
+    QSet<int> pending;
+    const int concurrency=qBound(2,QThread::idealThreadCount()/2,4);
+    int generation=0,active=0,direction=1;
+    bool warming=false;
     int hovered=-1,pressed=-1;
     qreal remainder=0;
     static QImage decode(const QString &path){
         QImageReader input(path);
         input.setAutoTransform(true);
         const QSize original=input.size(),limit(256,256);
-        if(original.isValid()&&original.width()>256&&original.height()>256)
+        if(original.isValid()&&(original.width()>256||original.height()>256))
             input.setScaledSize(original.scaled(limit,Qt::KeepAspectRatio).expandedTo({1,1}));
         auto image=input.read();
         if(image.width()>256||image.height()>256)
@@ -36,25 +39,46 @@ class Previews final : public QWidget {
         image.setDevicePixelRatio(1);
         return image;
     }
+    void start(int index){
+        if(index<0||index>=files.size()||cache.contains(index)||pending.contains(index))return;
+        pending.insert(index);++active;
+        auto reader=new QFutureWatcher<QImage>(this);
+        connect(reader,&QFutureWatcher<QImage>::finished,this,[this,reader,index,epoch=generation]{
+            --active;
+            if(epoch==generation){
+                pending.remove(index);
+                if(!cache.contains(index))cache.insert(index,new QImage(reader->result()));
+                const int y=index*rowHeight()-offset;
+                if(isVisible()&&y<height()&&y+rowHeight()>0){
+                    hover(underMouse()?hit(mapFromGlobal(QCursor::pos())):-1);
+                    update(0,y,width(),rowHeight());
+                }
+            }
+            reader->deleteLater();
+            request();
+        });
+        QPromise<QImage> result;
+        result.start();reader->setFuture(result.future());
+        const auto path=QDir(folder).filePath(files[index]);
+        QThreadPool::globalInstance()->start([path,result=std::move(result)]()mutable{
+            result.addResult(decode(path));result.finish();
+        });
+    }
     void request(){
-        if(!isVisible()||reading>=0||files.isEmpty())return;
-        // Re-evaluate the visible range after every decode instead of queuing
-        // hundreds of stale requests when the wheel moves quickly.
-        const int first=offset/rowHeight(),last=(offset+height()-1)/rowHeight();
-        auto start=[this](int index){
-            if(index<0||index>=files.size()||cache.contains(index))return false;
-            reading=index;readingGeneration=generation;
-            const auto path=QDir(folder).filePath(files[index]);
-            QPromise<QImage> result;
-            result.start();reader.setFuture(result.future());
-            QThreadPool::globalInstance()->start([path,result=std::move(result)]()mutable{
-                result.addResult(decode(path));result.finish();
-            });
-            return true;
-        };
-        if(selected>=first&&selected<=last&&start(selected))return;
-        for(int i=first;i<=last+1;++i)if(start(i))return;
-        start(first-1);
+        if(files.isEmpty()||active>=concurrency)return;
+        if(!isVisible()&&(!warming||!parentWidget()->isVisible()||parentWidget()->isMinimized()))return;
+        const int first=offset/rowHeight(),last=qMin(int(files.size())-1,(offset+height()-1)/rowHeight());
+        cache.setMaxCost(qMax(64,last-first+12));
+        // Recompute from the current viewport on every completion. There is no
+        // queue of obsolete work to drain after a fast scroll or folder switch.
+        const int leading=direction>0?last:first;
+        for(int n=0;n<=last-first&&active<concurrency;++n)
+            start(direction>0?first+n:last-n);
+        if(!isVisible()||active>=concurrency)return;
+        // Keep at least one worker available for newly visible rows.
+        const int ahead=qBound(3,last-first+1,8);
+        for(int n=1;n<=ahead&&active<concurrency-1;++n)start(leading+direction*n);
+        if(active<concurrency-1)start(direction>0?first-1:last+1);
     }
     int hit(QPoint pt)const{
         if(!rect().contains(pt))return -1;
@@ -66,7 +90,9 @@ class Previews final : public QWidget {
         hovered=index;setCursor(index<0?Qt::ArrowCursor:Qt::PointingHandCursor);update();
     }
     void scrollTo(int y){
-        offset=qBound(0,y,maximum());
+        const int next=qBound(0,y,maximum());
+        if(next!=offset)direction=next>offset?1:-1;
+        offset=next;
         hover(underMouse()?hit(mapFromGlobal(QCursor::pos())):-1);
         request();update();
     }
@@ -82,13 +108,11 @@ public:
         onLanguageChanged(this,[this]{
             setWindowTitle(uiText("文件夹预览","Folder previews"));setAccessibleName(windowTitle());
         });
-        connect(&reader,&QFutureWatcher<QImage>::finished,this,[this]{
-            const int i=std::exchange(reading,-1);
-            if(readingGeneration==generation){
-                cache.insert(i,new QImage(reader.result()));
-                hover(underMouse()?hit(mapFromGlobal(QCursor::pos())):-1);update();
-            }
-            request();
+        warmup.setSingleShot(true);
+        connect(&warmup,&QTimer::timeout,this,[this]{
+            if(isVisible()||files.isEmpty()||!parentWidget()->isVisible()||parentWidget()->isMinimized())return;
+            resize(panelWidth,parentWidget()->height());
+            warming=true;reveal();
         });
     }
     int rowHeight()const{return qBound(72,height()/2,96);}
@@ -100,12 +124,29 @@ public:
         const auto sz=thumb->size().scaled(width()-14,h-14,Qt::KeepAspectRatio).expandedTo({1,1});
         return {(width()-sz.width())/2,i*h-offset+(h-sz.height())/2,sz.width(),sz.height()};
     }
-    void populate(const QString &dir,const QStringList &names,int index){
-        const bool switched=folder!=dir;
-        ++generation;cache.clear();pressed=-1;remainder=0;
-        folder=dir;files=names;selected=index;
-        if(switched)offset=0;
-        reveal();
+    void populate(const QString &dir,const QStringList &names){
+        ++generation;pending.clear();cache.clear();pressed=-1;remainder=0;hover(-1);
+        if(folder!=dir){offset=0;direction=1;}
+        folder=dir;files=names;
+    }
+    void prepare(){
+        if(!isVisible()&&!files.isEmpty())warmup.start(65);
+    }
+    void selectImage(int index,const QImage &image){
+        selected=index;
+        if(index>=0&&index<files.size()&&!image.isNull()&&!cache.contains(index)){
+            // A bounded two-step reduction avoids both a second disk read and
+            // a full-resolution smooth resample on the UI thread.
+            auto thumb=image;
+            for(int limit:{512,256}){
+                if(thumb.width()<=limit&&thumb.height()<=limit)continue;
+                auto sz=thumb.size().scaled(limit,limit,Qt::KeepAspectRatio).expandedTo({1,1});
+                thumb=thumb.scaled(sz,Qt::IgnoreAspectRatio,limit==512?Qt::FastTransformation:Qt::SmoothTransformation);
+            }
+            cache.insert(index,new QImage(thumb));
+        }
+        if(isVisible())reveal();
+        else {warming=false;prepare();}
     }
     void reveal(){
         const int top=selected*rowHeight();
@@ -113,8 +154,8 @@ public:
         else if(selected>=0&&top+rowHeight()>offset+height())scrollTo(top+rowHeight()-height());
         else scrollTo(offset);
     }
-    void showEvent(QShowEvent*)override{reveal();}
-    void hideEvent(QHideEvent*)override{pressed=-1;hover(-1);}
+    void showEvent(QShowEvent*)override{warmup.stop();warming=false;reveal();}
+    void hideEvent(QHideEvent*)override{warming=false;pressed=-1;hover(-1);}
     void resizeEvent(QResizeEvent*)override{reveal();}
     void wheelEvent(QWheelEvent *e)override{
         e->accept();

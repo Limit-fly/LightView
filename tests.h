@@ -8,6 +8,55 @@ using namespace ui;
 static void snapshot(QWidget &w,QString s) {
     REQUIRE(w.grab().save(s+".png"));
 }
+// Compare builds with the same synthetic 4K folder. Timings measure data
+// readiness, not desktop composition. No assertions on machine-dependent speed.
+static int previewBenchmark(QTemporaryDir &temp){
+    QImage image(3840,2160,QImage::Format_RGB32);
+    for(int y=0;y<image.height();++y){
+        auto row=reinterpret_cast<QRgb*>(image.scanLine(y));
+        for(int x=0;x<image.width();++x)row[x]=qRgb(x/12,y/9,(x+y)/20);
+    }
+    QByteArray jpg,png;
+    for(auto data:{&jpg,&png}){
+        QBuffer out(data);out.open(QIODevice::WriteOnly);
+        REQUIRE(image.save(&out,data==&jpg?"JPG":"PNG"));
+    }
+    image={};
+    for(int i=0;i<48;++i){
+        QFile f(temp.filePath(QString::number(i)+(i%2?".jpg":".png")));
+        const auto &data=i%2?jpg:png;
+        REQUIRE(f.open(QIODevice::WriteOnly)&&f.write(data)==data.size());
+    }
+    for(int delay:{0,500,0,500,0,500}){
+        Viewer v(temp.filePath("bench.ini"));
+        v.show();v.hoverTimer.stop();
+        REQUIRE(v.load(temp.filePath("0.png")));
+        v.setGeometry(0,0,480,576);v.reset();
+        auto &p=v.previews;
+        if(delay)QTest::qWait(delay);
+        QElapsedTimer t;
+        auto waitFor=[&](int start,int count){
+            for(;;){
+                bool ready=true;
+                for(int i=start;i<start+count;++i)ready&=!p.imageRect(i).isEmpty();
+                if(ready)return t.elapsed();
+                REQUIRE(t.elapsed()<15000);
+                QCoreApplication::processEvents();QThread::msleep(1);
+            }
+        };
+        t.start();v.previewBtn->click();
+        REQUIRE(p.isVisible()&&p.height()==576&&p.rowHeight()==96);
+        const auto first=waitFor(0,1),page=waitFor(0,6);
+        v.previewBtn->click();t.restart();v.previewBtn->click();
+        const auto again=waitFor(0,6);
+        QTest::qWait(450);
+        QWheelEvent wheel({40,40},p.mapToGlobal(QPoint(40,40)),{},{0,-360},Qt::NoButton,Qt::NoModifier,Qt::NoScrollPhase,false);
+        t.restart();QApplication::sendEvent(&p,&wheel);REQUIRE(p.offset==288);
+        const auto scroll=waitFor(3,6);
+        qInfo()<<"PREVIEW ms delay"<<delay<<"first"<<first<<"six"<<page<<"reopen"<<again<<"scroll3"<<scroll;
+    }
+    return 0;
+}
 static void checkPreviews(Viewer &v,const QTemporaryDir &temp){
     const auto dir=temp.filePath("preview 图片");
     REQUIRE(QDir().mkpath(dir));
@@ -59,6 +108,10 @@ static void checkPreviews(Viewer &v,const QTemporaryDir &temp){
         for(int n=0;n<200&&panel.imageRect(i).isEmpty();++n)QTest::qWait(10);
         REQUIRE(!panel.imageRect(i).isEmpty());
     };
+    // Before opening the strip only its first screen should warm up.
+    REQUIRE(!panel.imageRect(0).isEmpty());
+    for(int i=1;i<=4;++i)ready(i);
+    REQUIRE(!panel.isVisible()&&panel.imageRect(5).isEmpty()&&panel.imageRect(19).isEmpty());
     auto aligned=[&]{
         REQUIRE(panel.height()==v.height()&&panel.y()==v.y());
         REQUIRE(panel.x()==v.geometry().right()+1+Previews::gap);
@@ -84,6 +137,10 @@ static void checkPreviews(Viewer &v,const QTemporaryDir &temp){
     REQUIRE(v.previewBtn->toolTip()==uiText("隐藏预览","Hide previews"));
     REQUIRE(v.neighbors.size()==20&&panel.maximum()>0&&panel.offset==0);
     for(int i=0;i<=4;++i)ready(i);
+    ready(9);
+    REQUIRE(panel.imageRect(10).isEmpty()&&panel.imageRect(19).isEmpty());
+    toggle();REQUIRE(!panel.isVisible());toggle();
+    for(int i=0;i<=9;++i)REQUIRE(!panel.imageRect(i).isEmpty());
     REQUIRE(panel.grab().toImage().pixelColor(1,1).alpha()<=1);
     REQUIRE(panel.imageRect(2).width()<panel.imageRect(2).height());
     REQUIRE(panel.imageRect(0).bottom()<panel.imageRect(1).top());
@@ -114,8 +171,13 @@ static void checkPreviews(Viewer &v,const QTemporaryDir &temp){
     };
     wheel(panel,0,-13);REQUIRE(panel.offset==13);
     wheel(panel,-2);REQUIRE(panel.offset==13+panel.rowHeight()*2&&zoom==v.zoom);
+    REQUIRE(!panel.imageRect(6).isEmpty());
+    ready(11);REQUIRE(panel.imageRect(19).isEmpty());
     wheel(panel,-100);REQUIRE(panel.offset==panel.maximum()&&zoom==v.zoom);
     ready(19);
+    wheel(panel,1);ready(14);ready(13);
+    wheel(panel,-1);
+    qInfo()<<"PASS first-screen warmup, cached reopen, bounded forward and reverse prefetch";
     const auto before=v.geometry();
     QTest::mouseClick(&panel,Qt::LeftButton,Qt::NoModifier,panel.imageRect(19).center());
     REQUIRE(v.filePath==file(20)&&v.position==19&&panel.selected==19&&!v.nextBtn->isEnabled());
@@ -139,8 +201,11 @@ static void checkPreviews(Viewer &v,const QTemporaryDir &temp){
     for(int n=0;n<60&&v.neighbors.size()!=19;++n)QTest::qWait(20);
     REQUIRE(v.neighbors.size()==19&&panel.selected==17);
     const auto resized=v.geometry();
+    wheel(panel,-100);
     REQUIRE(v.load(temp.filePath("图1.PNG"))&&v.geometry()==resized);
     ready(0);REQUIRE(panel.maximum()==0&&panel.offset==0&&v.neighbors.size()==2);
+    ready(1);QTest::qWait(50);
+    REQUIRE(panel.imageRect(2).isEmpty()&&panel.imageRect(18).isEmpty());
     toggle();REQUIRE(!panel.isVisible()&&!v.previewBtn->isChecked()&&v.geometry()==resized);
     v.syncHover({-1,-1});REQUIRE(!v.previewBtn->isVisible());
     qInfo()<<"PASS transparent previews, toggle, wheel isolation, click, navigation, folder changes, move, resize and hide";
@@ -959,7 +1024,7 @@ static void checkLanguages(Viewer &v,QApplication &app,QTemporaryDir &temp){
 static void checkStartupUpdates(Viewer &v){
     const QString zh="• 启动时自动检查新版本。\n• 支持稍后提醒或跳过指定版本。\n• 更新后自动恢复设置和桌面贴图。";
     const QString en="• Check for new versions at startup.\n• Remind me later or skip a specific release.\n• Restore settings and pins after updating.";
-    const QString version="1.10.10";
+    const QString version="1.10.11";
     int requests=0;
     QString offered=version;
     bool offline=false;
@@ -1050,7 +1115,7 @@ static void checkAutomaticUpdate(QTemporaryDir &temp){
     config.setValue("ui/language",int(mode));config.sync();
     const QByteArray payload(60000,'A');
     const auto hash=QCryptographicHash::hash(payload,QCryptographicHash::Sha256);
-    const QString version="1.10.10";
+    const QString version="1.10.11";
     const QString zh="• 更新包会在后台下载。\n• 可从托盘查看下载进度。\n• 校验完成后由你选择安装时间。";
     const QString en="• Downloads run in the background.\n• View progress from the tray.\n• Choose when to install after verification.";
     int checks=0,downloads=0,installs=0;
@@ -1086,13 +1151,17 @@ static void checkAutomaticUpdate(QTemporaryDir &temp){
         task.destination=destination;
         task.installRequested=[&](UpdateDialog&){++installs;};
         v.prefs.setValue("updates/skippedVersion",version);
-        v.checkAtStartup();QTest::qWait(150);
+        v.checkAtStartup();
+        // The mock response and processing the pending release are separate
+        // event-loop turns. Wait for both, even on a busy Windows desktop.
+        REQUIRE(QTest::qWaitFor([&]{return !v.startupProbe&&v.pendingUpdate.version.isEmpty();},2000));
         REQUIRE(checks==1&&downloads==0&&v.pendingUpdate.version.isEmpty());
         v.prefs.remove("updates/skippedVersion");
         v.prefs.setValue("updates/checkOnStartup",false);
         v.startupCheckHandled=false;v.checkAtStartup();REQUIRE(checks==1);
         v.prefs.setValue("updates/checkOnStartup",true);
-        v.startupCheckHandled=false;v.checkAtStartup();QTest::qWait(150);
+        v.startupCheckHandled=false;v.checkAtStartup();
+        REQUIRE(QTest::qWaitFor([&]{return downloads==1;},2000));
         REQUIRE(!v.isVisible()&&!task.isVisible()&&task.received==20000&&v.progressItem->isEnabled());
         REQUIRE(v.canCapture()&&downloads==1&&checks==2&&!QApplication::activeModalWidget());
         v.inDialog=true;
@@ -1134,7 +1203,7 @@ static void checkBackgroundDownload(Viewer &v,QTemporaryDir &temp){
     UpdateDialog::simulateRequest=[&](UpdateDialog &task,const QUrl &url){
         ++requests;
         if(task.state==UpdateDialog::Checking){
-            task.latest={"1.10.10",payload.size(),QCryptographicHash::hash(payload,QCryptographicHash::Sha256),{},{}};
+            task.latest={"1.10.11",payload.size(),QCryptographicHash::hash(payload,QCryptographicHash::Sha256),{},{}};
             task.setState(UpdateDialog::Available);
         }else{
             REQUIRE(url==task.latest.archive()&&task.state==UpdateDialog::Downloading);
@@ -1203,7 +1272,7 @@ static void checkBackgroundDownload(Viewer &v,QTemporaryDir &temp){
 }
 static void checkResume(QTemporaryDir &temp){
     const QByteArray bytes(80000,'x');
-    Release rel{"1.10.10",bytes.size(),QCryptographicHash::hash(bytes,QCryptographicHash::Sha256),{},{}};
+    Release rel{"1.10.11",bytes.size(),QCryptographicHash::hash(bytes,QCryptographicHash::Sha256),{},{}};
     const auto dir=temp.filePath("portable app/updates");
     const auto name="LightView-"+rel.version+"-"+QString::fromLatin1(rel.sha256.toHex())+".part";
     const auto part=dir+"/"+name;
@@ -1459,6 +1528,7 @@ int runTests(QApplication &app,const QStringList &input){
         qInfo()<<"PASS archive"<<input.at(3);return 0;
     }
     QTemporaryDir temp;REQUIRE(temp.isValid());
+    if(input.contains("--preview-benchmark")){setLanguage(English);return previewBenchmark(temp);}
     if(input.contains("--live-update")){setLanguage(English);return checkLiveUpdate(temp,input.value(2));}
     auto args=input;
     const bool useEnglish=args.removeAll("--english")>0;

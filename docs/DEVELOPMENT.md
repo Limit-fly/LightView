@@ -86,6 +86,12 @@ try {
 | [associations.h](../associations.h) | 文件类型注册与默认应用设置 |
 | [tests.h](../tests.h) | 界面交互、文件读写、图像像素和回归测试 |
 
+## 预览性能测试
+
+运行 `ViewerChecks.exe --preview-benchmark`。程序在临时目录内生成 48 张交替排列的 3840 × 2160 PNG 和 JPEG 测试图，每屏显示 6 张。分别在打开主图后立即展开和等待 500 毫秒再展开，记录第一张、整屏、重新展开和预读 450 毫秒后滚动 3 行的缩略图数据就绪时间。结果以毫秒计，不包含桌面合成与显示器刷新。测试不依赖外部图片，也不以固定耗时判定通过。
+
+预览只缓存内存中的小图，常规上限为 64 张。首屏预热延迟 65 毫秒开始，展开后沿滚动方向最多预读 8 张。每次有任务结束时按当前可见范围重新选择工作。目录刷新时使旧结果失效。
+
 ## 原位安装与单实例测试
 
 程序使用 Qt 6.12.0 的私有 `QZipReader`，构建时需要对应的 Qt Core 私有头文件。部署时请保持 Qt 运行库版本与构建套件一致。归档根目录必须与 `install.h` 的文件白名单一致。不要增加外层目录或单独的目录条目。生成归档后用测试程序实际解压并核对清单。未来改变包结构时，要先发布兼容新旧结构的过渡版本。
@@ -96,7 +102,7 @@ try {
 
 ```powershell
 ./tests/upgrade.ps1 -Portable ./portable -Checks ./checks/staging/ViewerChecks.exe
-./checks/staging/ViewerChecks.exe --unpack-test ./LightView-win64.zip 1.10.9
+./checks/staging/ViewerChecks.exe --unpack-test ./LightView-win64.zip 1.10.10
 ```
 
 ## 发布更新
