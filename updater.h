@@ -45,7 +45,7 @@ public:
     enum State { Checking, Current, Available, Downloading, Preparing, Restarting, Failed };
     State state=Checking;
     Release latest;
-    QString current=qApp->applicationVersion(),destination=QDir::tempPath();
+    QString current=qApp->applicationVersion(),destination=install::downloads();
     std::function<void(UpdateDialog&)> verified;
     QString filePath,headline,detail;
     Button *primary,*secondary;
@@ -56,9 +56,16 @@ public:
     QNetworkAccessManager network;
     QNetworkReply *active=nullptr;
     QByteArray manifest;
-    std::unique_ptr<QTemporaryFile> temp;
+    std::unique_ptr<QFile> temp;
     QCryptographicHash hash{QCryptographicHash::Sha256};
     qint64 received=0;
+    static constexpr int maxRetries=5;
+    int retries=0;
+    QTimer retryTimer,statsTimer;
+    QElapsedTimer clock;
+    QList<QPair<qint64,qint64>> samples;
+    double speed=0;
+    bool retryDownload=false;
 
     explicit UpdateDialog(QWidget *owner,QSettings *config=nullptr):QDialog(owner,Qt::Dialog|Qt::FramelessWindowHint|Qt::NoDropShadowWindowHint),prefs(config){
         setAttribute(Qt::WA_TranslucentBackground);
@@ -86,19 +93,31 @@ public:
         });
         primary=button(this,None,uiText("检查更新","Check for updates"),Filled,{217,217,207,46},[this]{
             if(state==Available)download();
+            else if(state==Failed&&retryDownload)download();
             else if(state==Failed)check();
             else if(state==Current)accept();
         });
+        retryTimer.setSingleShot(true);
+        connect(&retryTimer,&QTimer::timeout,this,&UpdateDialog::requestArchive);
+        statsTimer.setInterval(500);
+        connect(&statsTimer,&QTimer::timeout,this,&UpdateDialog::refreshStats);
         setState(Checking);
     }
     ~UpdateDialog()override{stop();}
+    void discardFile(){
+        if(temp)temp->remove();
+        temp.reset();
+    }
     void stop(){
+        retryTimer.stop();
+        statsTimer.stop();
         if(auto reply=std::exchange(active,nullptr)){
             reply->disconnect(this);
             if(reply->isRunning())reply->abort();
             reply->deleteLater();
         }
-        temp.reset();
+        if(!filePath.isEmpty())discardFile();
+        temp.reset();filePath.clear();
     }
     void done(int result)override{
         if(state==Preparing||state==Restarting)return;
@@ -120,9 +139,10 @@ public:
         }
         const bool offer=state==Available;
         const auto center=geometry().center();
-        setFixedSize(460,offer?432:299);
+        const bool transfer=state==Downloading;
+        setFixedSize(460,offer?432:transfer?343:299);
         if(isVisible())constrain(this,center-rect().center(),screen());
-        primary->move(217,offer?350:217);secondary->move(36,offer?350:217);
+        primary->move(217,height()-82);secondary->move(36,height()-82);
         changes->setVisible(offer);skip->setVisible(offer);
         if(offer){
             changes->setPlainText(latest.notes());
@@ -162,7 +182,7 @@ public:
             headline=uiText("更新未完成","Update unsuccessful");detail=error;
             action=uiText("重试","Retry");break;
         }
-        secondary->setText(offer?uiText("稍后提醒","Remind me later"):
+        secondary->setText(transfer?uiText("暂停下载","Pause download"):offer?uiText("稍后提醒","Remind me later"):
                            busy?uiText("取消","Cancel"):uiText("版本说明","Release notes"));
         secondary->setAccessibleName(secondary->text());
         primary->setText(action);primary->setAccessibleName(action);primary->setEnabled(!busy);
@@ -171,10 +191,10 @@ public:
     }
     void fail(QString message){stop();setState(Failed,message);}
     void fileError(){
-        fail(uiText("无法写入临时文件，请检查磁盘空间和写入权限。","Check free space and write access to your temporary folder."));
+        fail(uiText("无法读写更新文件，请检查软件目录权限和磁盘空间。","Check free space and write access to the app folder."));
     }
     void check(){
-        stop();latest={};manifest.clear();received=0;
+        stop();latest={};manifest.clear();received=0;retryDownload=false;
         setState(Checking);
         request(QUrl(Release::base()+"latest/download/LightView-update.json"));
     }
@@ -186,67 +206,184 @@ public:
         }
         setState(latest.newerThan(current)?Available:Current);
     }
+    void resetStats(){
+        clock.start();samples={{0,received}};speed=0;
+    }
+    QString sizeText(double bytes)const{
+        if(bytes>=1000000)return QString::number(bytes/1000000.,'f',2)+" MB";
+        if(bytes>=1000)return QString::number(bytes/1000.,'f',1)+" KB";
+        return QString::number(qRound64(bytes))+" B";
+    }
+    QString timeLeft()const{
+        if(speed<1)return uiText("估算中…","Estimating…");
+        auto secs=qCeil((latest.size-received)/speed);
+        if(secs>=3600)return uiText("%1 小时 %2 分","%1 h %2 min").arg(secs/3600).arg(secs/60%60);
+        if(secs>=60)return uiText("%1 分 %2 秒","%1 min %2 s").arg(secs/60).arg(secs%60);
+        return uiText("%1 秒","%1 s").arg(secs);
+    }
+    QString statusLine()const{
+        if(retryTimer.isActive()){
+            const int left=(retryTimer.remainingTime()+999)/1000;
+            return uiText("连接中断，%1 秒后重试（%2/%3）","Interrupted. Retrying in %1 s (%2/%3)").arg(left).arg(retries).arg(maxRetries);
+        }
+        return detail;
+    }
+    void refreshStats(){
+        const auto ms=clock.elapsed();
+        samples.append({ms,received});
+        while(samples.size()>1&&samples[1].first<=ms-5000)samples.removeFirst();
+        const auto span=ms-samples.first().first;
+        speed=span>=250&&!retryTimer.isActive()?1000.*(received-samples.first().second)/span:0;
+        primary->setAccessibleDescription(headline+" "+progressText()+" "+sizeText(speed)+"/s "+timeLeft()+" "+statusLine());
+        update();
+    }
+    QString progressText()const{
+        return sizeText(received)+" / "+sizeText(latest.size)+"   "+QString::number(received*100/qMax<qint64>(1,latest.size))+"%";
+    }
+    bool resetPartial(){
+        if(!temp->resize(0)||!temp->seek(0)){fileError();return false;}
+        hash.reset();received=0;resetStats();
+        return true;
+    }
     bool startFile(){
-        if(destination.isEmpty()||!QDir().mkpath(destination)){fileError();return false;}
-        temp=std::make_unique<QTemporaryFile>(QDir(destination).filePath(".LightView-XXXXXX.part"));
-        if(!temp->open()){fileError();return false;}
-        hash.reset();received=0;setState(Downloading);return true;
+        stop();retries=0;retryDownload=false;
+        if(destination.isEmpty()||!QDir().mkpath(destination)||!install::safeFile(destination)){fileError();return false;}
+        QDir cache(destination);
+        const auto name="LightView-"+latest.version+"-"+QString::fromLatin1(latest.sha256.toHex())+".part";
+        const auto path=cache.filePath(name);
+        if(!install::safeFile(path)){fileError();return false;}
+        install::cleanDownloads(destination,name);
+        temp=std::make_unique<QFile>(path);
+        if(!temp->open(QIODevice::ReadWrite)){fileError();return false;}
+        // Rebuild the digest from disk instead of trusting a saved offset.
+        hash.reset();received=temp->size();
+        if(received>latest.size){
+            if(!resetPartial())return false;
+        }else if(received&&(!hash.addData(temp.get())||temp->pos()!=received)){
+            fileError();return false;
+        }
+        if(received==latest.size&&hash.result()!=latest.sha256&&!resetPartial())return false;
+        resetStats();setState(Downloading);statsTimer.start();return true;
     }
     void download(){
-        if(state==Available&&startFile())request(latest.archive());
+        if((state==Available||retryDownload)&&startFile())requestArchive();
+    }
+    void requestArchive(){
+        if(state!=Downloading||!temp)return;
+        if(received==latest.size){finishFile();return;}
+        resetStats();
+        detail=received?uiText("正在续传，下载完成后将自动校验并安装。","Resuming. LightView will verify and install the update."):
+                        uiText("下载完成后将自动校验、安装并重启。","LightView will verify, install and restart automatically.");
+        refreshStats();
+#ifdef LIGHTVIEW_CHECKS
+        if(testArchive.isValid()){request(testArchive);return;}
+#endif
+        request(latest.archive());
+    }
+    void interrupted(int retryAfter=0){
+        if(!temp||!temp->flush()){fileError();return;}
+        if(retries>=maxRetries||retryAfter>300){
+            retryDownload=true;
+            fail(uiText("下载中断，进度已保留。请稍后点击“重试”继续下载。",
+                        "Download interrupted. Progress saved. Choose Retry later to resume."));return;
+        }
+        int seconds=qMax(retryAfter,2<<retries);
+        ++retries;
+        retryTimer.start(seconds*1000);refreshStats();
     }
     void receive(const QByteArray &chunk){
         if(chunk.isEmpty())return;
-        received+=chunk.size();
-        if(received>(state==Checking?16384:latest.size)){
+        if(received+chunk.size()>(state==Checking?16384:latest.size)){
+            discardFile();
             fail(uiText("收到的数据过大，已停止下载。","Response exceeds the expected size. Download stopped."));return;
         }
-        if(state==Checking){manifest+=chunk;return;}
+        if(state==Checking){manifest+=chunk;received+=chunk.size();return;}
         if(!temp||temp->write(chunk)!=chunk.size()){fileError();return;}
-        hash.addData(chunk);update();
+        received+=chunk.size();hash.addData(chunk);
     }
     void finishFile(){
         if(received!=latest.size||hash.result()!=latest.sha256){
+            discardFile();
             fail(uiText("文件大小或校验值不符，已丢弃下载文件。","Size or checksum mismatch. The download was discarded."));return;
         }
         if(!temp->flush()){fileError();return;}
         filePath=temp->fileName();
-        temp->close();
+        temp->close();statsTimer.stop();retryTimer.stop();
         setState(Preparing);
         if(verified)verified(*this);
     }
 #ifdef LIGHTVIEW_CHECKS
+    QUrl testArchive;
     inline static std::function<void(UpdateDialog&,const QUrl &)> simulateRequest;
 #endif
-    void request(const QUrl &url){
+    static bool validRange(const QByteArray &range,qint64 offset,qint64 size){
+        return range=="bytes "+QByteArray::number(offset)+"-"+QByteArray::number(size-1)+"/"+QByteArray::number(size);
+    }
+    void readBody(QNetworkReply *reply){
+        if(reply!=active||!reply->bytesAvailable())return;
+        const auto status=reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const auto bytes=reply->readAll();
+        if(status!=200&&(status!=206||state!=Downloading))return;
+        if(state==Downloading&&!reply->property("bodyStarted").toBool()){
+            // Only append to a cache when the returned range matches exactly.
+            if(status==206&&!validRange(reply->rawHeader("Content-Range"),received,latest.size)){
+                fail(uiText("续传位置不匹配，已停止下载。","Invalid resume offset. Download stopped."));return;
+            }
+            if(status==200&&received&&!resetPartial())return;
+            reply->setProperty("bodyStarted",true);
+        }
+        receive(bytes);
+    }
+    static bool transient(int code,QNetworkReply::NetworkError error){
+        if(error==QNetworkReply::SslHandshakeFailedError)return false;
+        if(code>=400)return code==408||code==429||code>=500;
+        return error==QNetworkReply::TimeoutError||error==QNetworkReply::TemporaryNetworkFailureError||
+               error==QNetworkReply::RemoteHostClosedError||error==QNetworkReply::OperationCanceledError||
+               error==QNetworkReply::HostNotFoundError||error==QNetworkReply::ConnectionRefusedError||
+               error==QNetworkReply::UnknownNetworkError||error==QNetworkReply::NetworkSessionFailedError||
+               error==QNetworkReply::ProxyTimeoutError||error==QNetworkReply::ProxyConnectionClosedError;
+    }
+    void request(const QUrl &url,int redirects=0){
 #ifdef LIGHTVIEW_CHECKS
         if(simulateRequest){simulateRequest(*this,url);return;}
 #endif
         QNetworkRequest req(url);
         req.setHeader(QNetworkRequest::UserAgentHeader,"LightView/"+qApp->applicationVersion());
         req.setRawHeader("Cache-Control","no-cache");
-        req.setTransferTimeout(30000);
-        req.setMaximumRedirectsAllowed(5);
-        req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::UserVerifiedRedirectPolicy);
+        if(state==Downloading){
+            req.setRawHeader("Accept-Encoding","identity");
+            if(received)req.setRawHeader("Range","bytes="+QByteArray::number(received)+"-");
+        }
+        req.setTransferTimeout(state==Downloading?60000:30000);
+        req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::ManualRedirectPolicy);
         auto reply=active=network.get(req);
         reply->setReadBufferSize(256*1024);
-        connect(reply,&QNetworkReply::redirected,this,[this,reply](const QUrl &to){
-            if(Release::trusted(reply->url().resolved(to)))reply->redirectAllowed();
-            else fail(uiText("下载地址异常，已停止更新。","Unexpected download host. Update stopped."));
-        });
-        connect(reply,&QIODevice::readyRead,this,[this,reply]{
-            const auto data=reply->readAll();
-            if(reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt()==200)receive(data);
-        });
-        connect(reply,&QNetworkReply::finished,this,[this,reply]{
+        connect(reply,&QIODevice::readyRead,this,[this,reply]{readBody(reply);});
+        connect(reply,&QNetworkReply::finished,this,[this,reply,redirects]{
+            readBody(reply);
+            if(active!=reply)return;
             active=nullptr;reply->deleteLater();
-            if(reply->error()!=QNetworkReply::NoError||reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt()!=200){
-                fail(uiText("无法从 GitHub 获取更新，请检查网络后重试，或打开版本说明手动下载。",
-                            "Could not reach GitHub. Check your connection or open the release notes to download manually."));return;
+            const auto code=reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            if(code>=300&&code<400){
+                const auto target=reply->attribute(QNetworkRequest::RedirectionTargetAttribute).toUrl();
+                const auto to=reply->url().resolved(target);
+                if(!target.isEmpty()&&redirects<5&&Release::trusted(to))request(to,redirects+1);
+                else fail(uiText("下载地址异常，已停止更新。","Unexpected download host. Update stopped."));
+                return;
             }
-            receive(reply->readAll());
-            if(state==Checking)readManifest();
-            else if(state==Downloading)finishFile();
+            if(state==Downloading){
+                if(code==416&&received){if(resetPartial())interrupted();return;}
+                if((code==200||code==206)&&received==latest.size&&reply->error()==QNetworkReply::NoError){
+                    finishFile();return;
+                }
+                if(transient(code,reply->error())||((code==200||code==206)&&reply->error()==QNetworkReply::NoError)){
+                    interrupted(reply->rawHeader("Retry-After").toInt());return;
+                }
+            }else if(state==Checking&&code==200&&reply->error()==QNetworkReply::NoError){
+                readManifest();return;
+            }
+            fail(uiText("无法从 GitHub 获取更新，请检查网络后重试，或打开版本说明手动下载。",
+                        "Could not reach GitHub. Check your connection or open the release notes to download manually."));
         });
     }
     void paintEvent(QPaintEvent*)override{
@@ -262,16 +399,25 @@ public:
             label(p,{39,280,380,26},detail,13,muted);
             return;
         }
+        if(state==Downloading){
+            box(p,{35,84,390,129},18,pale);
+            const auto ratio=qBound(0.,double(received)/qMax<qint64>(1,latest.size),1.);
+            const int right=Qt::AlignRight|Qt::AlignVCenter;
+            label(p,{51,94,280,26},headline,16,ink,600);
+            label(p,{339,94,69,26},QString::number(int(ratio*100))+"%",16,purple,600,right);
+            box(p,{52,130,356,8},4,lilac);
+            if(ratio>0)box(p,{52,130,qMax(8.,356*ratio),8},4,purple);
+            label(p,{51,148,190,24},sizeText(received)+" / "+sizeText(latest.size),14,ink,500);
+            label(p,{248,148,160,24},sizeText(speed)+"/s",14,purple,600,right);
+            label(p,{51,177,159,23},uiText("预计剩余时间","Time remaining"),13,muted);
+            label(p,{213,177,195,23},retryTimer.isActive()?uiText("等待重试","Waiting to retry"):timeLeft(),13,ink,500,right);
+            label(p,{38,219,384,30},statusLine(),13,retryTimer.isActive()?purple:muted);
+            return;
+        }
         box(p,{35,84,390,119},18,pale);
         label(p,{50,93,359,27},headline,16,state==Failed?danger:ink,600);
         p.setFont(lvFont(14));p.setPen(muted);
         p.drawText(QRect(50,122,360,48),Qt::TextWordWrap|Qt::AlignTop,detail);
-        if(state==Downloading){
-            const auto ratio=double(received)/latest.size;
-            box(p,{50,170,295,7},3.5,lilac);
-            if(ratio>0)box(p,{50,170,295*ratio,7},3.5,purple);
-            label(p,{350,158,60,30},QString::number(int(ratio*100))+"%",13,purple,500,Qt::AlignCenter);
-        }
     }
 };
 }

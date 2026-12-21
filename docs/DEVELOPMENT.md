@@ -95,7 +95,7 @@ try {
 
 ```powershell
 ./tests/upgrade.ps1 -Portable ./portable -Checks ./checks/staging/ViewerChecks.exe
-./checks/staging/ViewerChecks.exe --unpack-test ./LightView-win64.zip 1.10.4
+./checks/staging/ViewerChecks.exe --unpack-test ./LightView-win64.zip 1.10.5
 ```
 
 ## 发布更新
@@ -111,7 +111,9 @@ $version = (Get-Item portable/LightView.exe).VersionInfo.ProductVersion -replace
 
 PowerShell 7 脚本从 `docs/RELEASE-v版本号.md` 的简体中文和 English 两节提取以 `- ` 开头的更新条目，分别写入 `notes.zh_CN` 与 `notes.en`。使用 UTF-8 编码，版本文件总大小不得超过 16 KiB。软件仅以纯文本显示当前语言的内容。旧格式没有更新说明时，仍可检查、下载和安装。
 
-常规回归测试使用模拟数据，检查开关、延后、跳过、手动检查、双语更新内容、离线静默、下载取消和校验失败。发布后可单独运行 `ViewerChecks.exe --live-update`，临时模拟旧版本并下载 GitHub 上的正式版进行核验。该测试仅写入临时目录。
+1.10.5 开始在程序目录的 `updates` 子目录保留按版本和 SHA-256 命名的部分下载。续传前重新计算已有数据的摘要，向原始发布地址发送 Range 请求。仅在 206 响应范围完全匹配时追加。收到完整 200 时重写，收到 416 时清空并限次重试。下载 60 秒无数据或遇到临时网络故障时，默认按 2、4、8、16、32 秒重试。服务端给出更长的秒数时遵循 Retry-After，超过 5 分钟转手动重试。速度基于最近约 5 秒的流量，每半秒刷新。只在整包大小和摘要匹配时安装。新版启动后清理自身版本及更早版本的下载文件，保留其他文件。
+
+ViewerChecks 使用本机回环服务模拟中断和不同的 HTTP 响应，核对请求偏移、重试上限、手动恢复和清理。常规回归测试使用模拟数据，检查开关、延后、跳过、手动检查、双语更新内容、离线静默、暂停下载和校验失败。发布后可单独运行 `ViewerChecks.exe --live-update`，临时模拟旧版本并下载 GitHub 上的正式版进行核验。也可在命令末尾加上当前已发布安装包的路径，用校验通过的本地文件模拟下载中断，再从 GitHub 续传末尾的 128 KiB。该测试仅写入临时目录。
 
 ## 制作免安装包
 

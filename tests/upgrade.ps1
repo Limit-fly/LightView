@@ -84,6 +84,7 @@ try {
                 if((Get-FileHash $exe).Hash -ne $oldHash -or (Get-Content "$install/Guide.txt") -ne 'old guide'){throw 'Rollback mismatch'}
                 'PASS locked file, rollback and restart'
             }else{
+                if(Test-Path -LiteralPath "$install/updates"){throw 'Downloaded update was not cleaned up'}
                 foreach($item in Get-ChildItem -LiteralPath $new -File -Recurse){
                     $rel=[IO.Path]::GetRelativePath($new,$item.FullName)
                     if((Get-FileHash "$install/$rel").Hash -ne (Get-FileHash $item.FullName).Hash){throw "Mismatch $rel"}

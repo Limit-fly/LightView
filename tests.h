@@ -1,5 +1,8 @@
 #pragma once
 #include <QtTest/QTest>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QNetworkProxy>
 using namespace ui;
 #define REQUIRE(x) do {if(!(x))qFatal("FAILED line %d: %s",__LINE__,#x);}while(0)
 static void snapshot(QWidget &w,QString s) {
@@ -813,7 +816,7 @@ static void checkLanguages(Viewer &v,QApplication &app,QTemporaryDir &temp){
 static void checkStartupUpdates(Viewer &v){
     const QString zh="• 启动时自动检查新版本。\n• 支持稍后提醒或跳过指定版本。\n• 更新后自动恢复设置和桌面贴图。";
     const QString en="• Check for new versions at startup.\n• Remind me later or skip a specific release.\n• Restore settings and pins after updating.";
-    const QString version="1.10.5";
+    const QString version="1.10.6";
     int requests=0;
     QString offered=version;
     bool offline=false;
@@ -869,6 +872,114 @@ static void checkStartupUpdates(Viewer &v){
     UpdateDialog::simulateRequest=nullptr;
     qInfo()<<"PASS startup check, offline, current, localized notes, remind later, skip version, manual check and deferred prompt";
 }
+static void checkResume(QTemporaryDir &temp){
+    const QByteArray bytes(80000,'x');
+    Release rel{"1.10.6",bytes.size(),QCryptographicHash::hash(bytes,QCryptographicHash::Sha256),{},{}};
+    const auto dir=temp.filePath("portable app/updates");
+    const auto name="LightView-"+rel.version+"-"+QString::fromLatin1(rel.sha256.toHex())+".part";
+    const auto part=dir+"/"+name;
+    REQUIRE(install::put(dir+"/user.part","keep"));
+    REQUIRE(install::put(dir+"/LightView-1.10.2-"+QString(64,'b')+".part","obsolete"));
+    QTcpServer server;
+    REQUIRE(server.listen(QHostAddress::LocalHost));
+    const QUrl url("http://127.0.0.1:"+QString::number(server.serverPort())+"/test");
+    QList<QByteArray> requests;
+    QList<QByteArray> responses;
+    QObject::connect(&server,&QTcpServer::newConnection,&server,[&]{
+        auto socket=server.nextPendingConnection();REQUIRE(socket);
+        QObject::connect(socket,&QTcpSocket::readyRead,socket,[&,socket]{
+            if(!socket->peek(16384).contains("\r\n\r\n"))return;
+            requests<<socket->readAll().toLower();
+            REQUIRE(!responses.isEmpty());
+            socket->write(responses.takeFirst());socket->disconnectFromHost();
+        });
+    });
+    auto setup=[&](UpdateDialog &d){
+        d.destination=dir;d.latest=rel;d.testArchive=url;
+        d.network.setProxy(QNetworkProxy::NoProxy);
+        d.setState(UpdateDialog::Available);
+    };
+    auto wait=[](auto condition){
+        QElapsedTimer t;t.start();
+        while(!condition()&&t.elapsed()<7000)QTest::qWait(20);
+        REQUIRE(condition());
+    };
+    const QByteArray full="HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 80000\r\n\r\n";
+    const QByteArray tail="HTTP/1.1 206 Partial Content\r\nConnection: close\r\nContent-Range: bytes 32000-79999/80000\r\nContent-Length: 48000\r\n\r\n";
+    const QByteArray busy="HTTP/1.1 503 Busy\r\nConnection: close\r\nContent-Length: 0\r\n\r\n";
+    {
+        UpdateDialog d(nullptr);setup(d);d.show();
+        responses<<full+bytes.left(32000)<<tail+bytes.mid(32000);
+        d.download();
+        wait([&]{return d.retryTimer.isActive()||d.state==UpdateDialog::Failed;});
+        REQUIRE(d.received==32000&&d.retries==1&&d.retryTimer.isActive());
+        REQUIRE(d.statusLine().contains(english?"Retrying":"秒后重试"));
+        REQUIRE(d.secondary->text()==(english?"Pause download":"暂停下载"));
+        snapshot(d,english?"retry-en":"retry-zh");
+        wait([&]{return d.state!=UpdateDialog::Downloading;});
+        REQUIRE(d.state==UpdateDialog::Preparing&&requests.size()==2);
+        REQUIRE(!requests.first().contains("range:")&&requests.last().contains("range: bytes=32000-"));
+        REQUIRE(QFileInfo(d.filePath).size()==bytes.size());
+    }
+    REQUIRE(!QFile::exists(part)&&QDir(dir).entryList(QDir::Files)==QStringList{"user.part"});
+    {
+        UpdateDialog d(nullptr);setup(d);
+        REQUIRE(d.startFile());d.receive(bytes.left(32000));
+        d.interrupted();d.secondary->click();
+        REQUIRE(!d.retryTimer.isActive()&&!d.statsTimer.isActive()&&QFileInfo(part).size()==32000);
+    }
+    install::cleanDownloads(dir);
+    REQUIRE(QFile::exists(part));
+    {
+        UpdateDialog d(nullptr);setup(d);
+        responses<<QByteArray(tail).replace("32000-","34000-")+bytes.mid(32000);
+        d.download();wait([&]{return d.state==UpdateDialog::Failed;});
+        REQUIRE(requests.last().contains("range: bytes=32000-")&&QFileInfo(part).size()==32000);
+    }
+    {
+        UpdateDialog d(nullptr);setup(d);
+        responses<<full+bytes;
+        d.download();wait([&]{return d.state==UpdateDialog::Preparing;});
+        REQUIRE(requests.last().contains("range: bytes=32000-")&&d.received==bytes.size());
+    }
+    {
+        UpdateDialog d(nullptr);setup(d);
+        REQUIRE(install::put(part,bytes.left(32000)));
+        responses<<"HTTP/1.1 416 Range Not Satisfiable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"<<full+bytes;
+        d.download();wait([&]{return d.retryTimer.isActive();});
+        REQUIRE(!d.received);d.retryTimer.start(1);
+        wait([&]{return d.state==UpdateDialog::Preparing;});
+        REQUIRE(!requests.last().contains("range:"));
+    }
+    {
+        UpdateDialog d(nullptr);setup(d);
+        REQUIRE(install::put(part,bytes.left(32000)));
+        for(int i=0;i<=d.maxRetries;++i)responses<<busy;
+        d.download();
+        for(int i=1;i<=d.maxRetries;++i){
+            wait([&]{return d.retries>=i&&d.retryTimer.isActive();});
+            REQUIRE(d.retries==i&&d.received==32000&&d.retryTimer.interval()==(1000<<i));
+            d.retryTimer.start(1);
+        }
+        wait([&]{return d.state==UpdateDialog::Failed;});
+        REQUIRE(!d.active&&d.retryDownload&&QFileInfo(part).size()==32000);
+        responses<<tail+bytes.mid(32000);
+        d.primary->click();wait([&]{return d.state==UpdateDialog::Preparing;});
+        REQUIRE(requests.last().contains("range: bytes=32000-")&&responses.isEmpty());
+    }
+    {
+        UpdateDialog d(nullptr);setup(d);
+        d.latest.size=17827138;d.show();
+        REQUIRE(d.startFile());d.receive(QByteArray(6754321,'y'));
+        d.samples={{-4000,5454321}};d.refreshStats();
+        REQUIRE(d.speed>200000&&d.speed<=325000&&d.timeLeft().contains(english?" s":" 秒"));
+        REQUIRE(d.progressText().endsWith("37%"));
+        snapshot(d,english?"speed-en":"speed-zh");
+        d.discardFile();
+    }
+    REQUIRE(QFile::exists(dir+"/user.part"));
+    qInfo()<<"PASS HTTP drop, Range resume, pause, cache cleanup, invalid range, 200 fallback, 416, five retries, manual resume, speed and ETA";
+}
 static void checkUpdateDialog(Viewer &viewer,QTemporaryDir &temp){
     UpdateDialog d(&viewer);
     d.destination=temp.filePath("updates");
@@ -888,8 +999,8 @@ static void checkUpdateDialog(Viewer &viewer,QTemporaryDir &temp){
     shot("available");checkSettingsDrag(d,&d);
     REQUIRE(d.startFile());d.receive(payload.left(12));shot("transfer");
     auto part=d.temp->fileName();
-    d.secondary->click();REQUIRE(!QFileInfo::exists(part)&&!d.active);
-    REQUIRE(d.startFile());d.receive(QByteArray(payload.size(),'x'));d.finishFile();
+    d.secondary->click();REQUIRE(QFileInfo(part).size()==12&&!d.active);
+    REQUIRE(d.startFile()&&d.received==12);d.receive(QByteArray(payload.size()-12,'x'));d.finishFile();
     REQUIRE(d.state==UpdateDialog::Failed&&!d.temp);shot("mismatch");
     REQUIRE(d.startFile());d.receive(payload+"x");REQUIRE(d.state==UpdateDialog::Failed&&!d.temp);
     REQUIRE(d.startFile());d.receive(payload);d.finishFile();
@@ -903,14 +1014,18 @@ static void checkUpdateDialog(Viewer &viewer,QTemporaryDir &temp){
     d.manifest="invalid";d.readManifest();REQUIRE(d.state==UpdateDialog::Failed);
     qInfo()<<"PASS update manifest, version order, cancellation, integrity, invalid archives and bilingual dialogs";
 }
-static int checkLiveUpdate(QTemporaryDir &temp){
+static int checkLiveUpdate(QTemporaryDir &temp,const QString &seed){
     UpdateDialog d(nullptr);
-    d.current="1.9.0";d.destination=temp.path();
+    d.current="1.9.0";d.destination=temp.filePath("updates");
+    QObject::connect(&d.network,&QNetworkAccessManager::finished,&d,[](QNetworkReply *r){
+        qInfo()<<r->url().host()<<r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt()
+               <<r->request().rawHeader("Range")<<r->rawHeader("Content-Range");
+    });
     QElapsedTimer timer;timer.start();
     d.check();
     auto wait=[&]{
         qint64 reportAt=timer.elapsed()+15000;
-        while(d.active&&timer.elapsed()<600000){
+        while((d.active||d.retryTimer.isActive())&&timer.elapsed()<600000){
             QTest::qWait(60);
             if(timer.elapsed()>=reportAt){
                 qInfo()<<"Progress"<<d.received<<"of"<<d.latest.size;
@@ -921,6 +1036,16 @@ static int checkLiveUpdate(QTemporaryDir &temp){
     };
     wait();
     if(d.state!=UpdateDialog::Available)return 1;
+    if(!seed.isEmpty()){
+        QFile file(seed);
+        REQUIRE(file.open(QIODevice::ReadOnly)&&file.size()==d.latest.size&&file.size()>131072);
+        const QByteArray bytes=file.readAll();
+        REQUIRE(QCryptographicHash::hash(bytes,QCryptographicHash::Sha256)==d.latest.sha256);
+        UpdateDialog previous(nullptr);
+        previous.latest=d.latest;previous.destination=d.destination;
+        REQUIRE(previous.startFile());
+        previous.receive(bytes.chopped(131072));previous.reject();
+    }
     d.primary->click();wait();
     if(d.state!=UpdateDialog::Preparing)return 2;
     if(!install::extract(d.filePath,d.latest.sha256,d.latest.version,temp.filePath("unpacked")))return 5;
@@ -999,7 +1124,7 @@ int runTests(QApplication &app,const QStringList &input){
         qInfo()<<"PASS archive"<<input.at(3);return 0;
     }
     QTemporaryDir temp;REQUIRE(temp.isValid());
-    if(input.contains("--live-update")){setLanguage(English);return checkLiveUpdate(temp);}
+    if(input.contains("--live-update")){setLanguage(English);return checkLiveUpdate(temp,input.value(2));}
     auto args=input;
     const bool useEnglish=args.removeAll("--english")>0;
     if(args.size()==1)args=makeFixtures(temp);
@@ -1017,6 +1142,9 @@ int runTests(QApplication &app,const QStringList &input){
     checkLanguages(v,app,temp);
     checkStartupUpdates(v);
     checkUpdateDialog(v,temp);
+    checkResume(temp);
+    // The standalone transfer windows temporarily own keyboard focus.
+    v.raise();v.activateWindow();v.setFocus();QTest::qWait(120);
     auto leave=[&]{QEvent ev(QEvent::Leave);QApplication::sendEvent(&v,&ev);};
     leave();const QRect corner(12,12,qMin(260,v.width()-120),56);
     const auto pixels=v.grab(corner).toImage();

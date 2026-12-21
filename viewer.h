@@ -360,10 +360,12 @@ public:
         });
         connect(job,&QThread::finished,&wait,&QEventLoop::quit);
         job->start();wait.exec();job->wait();delete job;
-        dialog.temp.reset();
         if(!extracted){
+            dialog.discardFile();
             dialog.fail(uiText("解压或版本核验失败。请检查磁盘空间后重试。","Extraction or version check failed. Check free space and retry."));return;
         }
+        // The new process removes the verified download after a successful restart.
+        dialog.temp.reset();
         dialog.setState(UpdateDialog::Restarting);dialog.repaint();
         if(!saveSession(prefs,directory,filePath)){
             dialog.fail(uiText("无法保存设置或贴图，已取消更新。","Could not save settings or pins. Update cancelled."));return;

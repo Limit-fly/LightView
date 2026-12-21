@@ -6,7 +6,7 @@
 int main(int argc,char **argv){
     QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
     QApplication a(argc,argv);
-    a.setApplicationName("LightView");a.setApplicationVersion("1.10.4");
+    a.setApplicationName("LightView");a.setApplicationVersion("1.10.5");
     a.setWindowIcon(QIcon(":/app.png"));a.setQuitOnLastWindowClosed(false);
     a.setFont(ui::lvFont(14));
     const auto args=a.arguments();
@@ -31,6 +31,7 @@ int main(int argc,char **argv){
     ui::InstanceLock lock(id);
     auto role=ui::claimInstance(lock,id,input,restarting,trayOnly);
     if(role!=ui::Startup::Primary)return role==ui::Startup::Forwarded?0:1;
+    if(!restarting||args[1]=="--update-complete")ui::install::cleanDownloads(ui::install::downloads());
     QLocalServer server;
     server.setSocketOptions(QLocalServer::UserAccessOption);
     ui::Viewer viewer(folder+"/viewer.ini");

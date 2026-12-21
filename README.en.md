@@ -36,14 +36,16 @@ Right-click the tray icon and choose **Capture screen**, or use your capture sho
 - **Remind me later** waits until the next launch.
 - Select **Don't remind me about this version** and dismiss the prompt to skip this version only. Later releases still trigger reminders.
 
-Open Settings (**Ctrl + ,**) or About (**F1**) and select **Check for updates** to see skipped versions manually. Starting with 1.10.2, LightView downloads the portable ZIP from GitHub, verifies its size and SHA-256, extracts the files, quits, replaces the app in place and restarts. You can cancel during download. The application folder must be writable.
+Open Settings (**Ctrl + ,**) or About (**F1**) and select **Check for updates** to see skipped versions manually. Starting with 1.10.2, LightView downloads the portable ZIP from GitHub, verifies its size and SHA-256, extracts the files, quits, replaces the app in place and restarts. The application folder must be writable.
+
+Starting with 1.10.5, the download window shows bytes transferred, total size, percentage, speed and estimated time remaining. Select **Pause download** to stop. Check for updates and select **Update now** to resume, even after restarting LightView. Interrupted transfers retry automatically up to five times. If needed, select **Retry** to continue. LightView saves progress in the `updates` folder next to the executable. The new version removes its download and the empty folder on startup.
 
 - Preferences, shortcuts, the save folder and associations are retained. LightView temporarily stores the current image path and pins under your user profile for restoration, then removes the session file. Images and settings stay local.
 - Verification or extraction errors leave the current app running. If a locked file prevents replacement, LightView attempts to restore and restart the previous version.
 - Only one viewer runs per Windows user session. Opening LightView again brings the existing window forward. Files opened in Explorer go to that window.
 - **Upgrading from 1.10.1 or earlier** requires one manual installation. Save your pins, quit from the tray, extract the entire ZIP and start 1.10.2. Older builds do not include the installer.
 
-[1.10.4 release notes](docs/RELEASE-v1.10.4.md) · [1.10.3 release notes](docs/RELEASE-v1.10.3.md) · [1.10.2 release notes](docs/RELEASE-v1.10.2.md) · [1.10.1 release notes](docs/RELEASE-v1.10.1.md#lightview-1101--english) · [1.10.0 release notes](docs/RELEASE-v1.10.0.md#lightview-1100--english)
+[1.10.5 release notes](docs/RELEASE-v1.10.5.md) · [1.10.4 release notes](docs/RELEASE-v1.10.4.md) · [1.10.3 release notes](docs/RELEASE-v1.10.3.md) · [1.10.2 release notes](docs/RELEASE-v1.10.2.md) · [1.10.1 release notes](docs/RELEASE-v1.10.1.md#lightview-1101--english) · [1.10.0 release notes](docs/RELEASE-v1.10.0.md#lightview-1100--english)
 
 ## Viewing and language
 

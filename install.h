@@ -26,6 +26,22 @@ inline bool safeFile(const QString &path){
     return flags==INVALID_FILE_ATTRIBUTES?GetLastError()==ERROR_FILE_NOT_FOUND||GetLastError()==ERROR_PATH_NOT_FOUND:
            !(flags&FILE_ATTRIBUTE_REPARSE_POINT);
 }
+inline QString downloads(){return QCoreApplication::applicationDirPath()+"/updates";}
+// Remove only LightView's versioned partial files. At startup retain anything
+// newer than the running build, including a download interrupted by a restart.
+inline void cleanDownloads(const QString &path,const QString &keep={}){
+    QDir dir(path);
+    if(!dir.exists()||!safeFile(path))return;
+    static const QRegularExpression owned(R"(\ALightView-([0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6})-[a-f0-9]{64}\.part\z)");
+    for(const auto &name:dir.entryList({"LightView-*.part"},QDir::Files|QDir::NoSymLinks)){
+        const auto match=owned.match(name);
+        if(!match.hasMatch()||name==keep)continue;
+        if(keep.isEmpty()&&QVersionNumber::fromString(match.captured(1))>
+                QVersionNumber::fromString(QCoreApplication::applicationVersion()))continue;
+        if(safeFile(dir.filePath(name)))dir.remove(name);
+    }
+    if(keep.isEmpty())QDir().rmdir(path);
+}
 inline bool safeTree(const QString &root){
     if(!safeFile(root))return false;
     for(const auto &name:files()){
