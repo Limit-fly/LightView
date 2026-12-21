@@ -1,5 +1,6 @@
 #pragma once
 #include "design.h"
+#include "install.h"
 #include <QtNetwork/QNetworkAccessManager>
 #include <QtNetwork/QNetworkReply>
 #include <memory>
@@ -34,10 +35,11 @@ struct Release {
 
 class UpdateDialog final:public QDialog {
 public:
-    enum State { Checking, Current, Available, Downloading, Saved, Failed };
+    enum State { Checking, Current, Available, Downloading, Preparing, Restarting, Failed };
     State state=Checking;
     Release latest;
-    QString current=qApp->applicationVersion(),destination=QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
+    QString current=qApp->applicationVersion(),destination=QDir::tempPath();
+    std::function<void(UpdateDialog&)> verified;
     QString filePath,headline,detail;
     Button *primary,*secondary;
     QNetworkAccessManager network;
@@ -60,7 +62,6 @@ public:
         primary=button(this,None,uiText("检查更新","Check for updates"),Filled,{217,217,207,46},[this]{
             if(state==Available)download();
             else if(state==Failed)check();
-            else if(state==Saved)QDesktopServices::openUrl(QUrl::fromLocalFile(destination));
             else if(state==Current)accept();
         });
         setState(Checking);
@@ -74,10 +75,16 @@ public:
         }
         temp.reset();
     }
-    void done(int result)override{stop();QDialog::done(result);}
+    void done(int result)override{
+        if(state==Preparing||state==Restarting)return;
+        stop();QDialog::done(result);
+    }
     void setState(State next,QString error={}){
         state=next;
-        const bool busy=state==Checking||state==Downloading;
+        const bool committing=state==Preparing||state==Restarting;
+        const bool busy=state==Checking||state==Downloading||committing;
+        secondary->setEnabled(!committing);
+        for(auto child:findChildren<QAbstractButton*>())if(child!=primary&&child!=secondary)child->setEnabled(!committing);
         QString action;
         switch(state){
         case Checking:
@@ -90,16 +97,20 @@ public:
             action=uiText("完成","Done");break;
         case Available:
             headline=uiText("发现新版本 ","New version available   ")+latest.version;
-            detail=uiText("从 GitHub 下载免安装包，保存到系统下载文件夹。","Download the portable ZIP from GitHub to your Downloads folder.");
+            detail=uiText("下载后将自动安装并重启轻览。设置和桌面贴图会保留。","LightView will install the update and restart. Settings and pins will be restored.");
             action=uiText("更新","Update")+QString("  ·  %1 MB").arg(latest.size/1000000.,0,'f',1);break;
         case Downloading:
             headline=uiText("正在下载版本 ","Downloading version ")+latest.version;
-            detail=uiText("下载完成后将自动校验文件。","The download will be verified before saving.");
+            detail=uiText("下载完成后将自动校验、安装并重启。","LightView will verify the download, install it and restart.");
             action=uiText("下载中…","Downloading…");break;
-        case Saved:
-            headline=uiText("下载完成，校验通过","Download verified");
-            detail=uiText("请先保存贴图并从托盘退出旧版。完整解压后运行新版。","Save your pins and quit from the tray. Extract the entire ZIP and run the new version.");
-            action=uiText("打开文件夹","Open folder");break;
+        case Preparing:
+            headline=uiText("正在准备安装…","Preparing the update…");
+            detail=uiText("正在解压并核对新版文件，请稍候。","Extracting and checking the new files. Please wait.");
+            action=uiText("解压中…","Extracting…");break;
+        case Restarting:
+            headline=uiText("即将自动重启","Restarting shortly");
+            detail=uiText("正在保存设置和桌面贴图。更新后将自动重新打开轻览。","Saving settings and pins. LightView will reopen automatically.");
+            action=uiText("安装中…","Installing…");break;
         case Failed:
             headline=uiText("更新未完成","Update unsuccessful");detail=error;
             action=uiText("重试","Retry");break;
@@ -112,7 +123,7 @@ public:
     }
     void fail(QString message){stop();setState(Failed,message);}
     void fileError(){
-        fail(uiText("无法写入下载文件夹，请检查可用空间和写入权限。","Check free space and write access to your Downloads folder."));
+        fail(uiText("无法写入临时文件，请检查磁盘空间和写入权限。","Check free space and write access to your temporary folder."));
     }
     void check(){
         stop();latest={};manifest.clear();received=0;
@@ -151,16 +162,10 @@ public:
             fail(uiText("文件大小或校验值不符，已丢弃下载文件。","Size or checksum mismatch. The download was discarded."));return;
         }
         if(!temp->flush()){fileError();return;}
+        filePath=temp->fileName();
         temp->close();
-        const auto stem=QDir(destination).filePath("LightView-"+latest.version+"-win64");
-        for(int i=0;i<1000;++i){
-            auto path=stem+(i?QString(" (%1)").arg(i):QString())+".zip";
-            if(QFileInfo::exists(path))continue;
-            if(!temp->rename(path)){fileError();return;}
-            temp->setAutoRemove(false);temp.reset();filePath=path;
-            setState(Saved);return;
-        }
-        fileError();
+        setState(Preparing);
+        if(verified)verified(*this);
     }
     void request(const QUrl &url){
         QNetworkRequest req(url);
@@ -192,14 +197,13 @@ public:
     }
     void paintEvent(QPaintEvent*)override{
         QPainter p(this);surface(p,rect(),26);
-        box(p,{36,30,40,40},14,lilac);lvIcon(p,state==Saved||state==Current?Tick:Info,{56,50},22,purple);
+        box(p,{36,30,40,40},14,lilac);lvIcon(p,state==Restarting||state==Current?Tick:Info,{56,50},22,purple);
         label(p,{88,27,280,26},windowTitle(),19,ink,600);
         label(p,{89,53,280,19},uiText("当前版本 ","Current version ")+current,12,muted);
         box(p,{35,84,390,119},18,pale);
         label(p,{50,93,359,27},headline,16,state==Failed?danger:ink,600);
         p.setFont(lvFont(14));p.setPen(muted);
         p.drawText(QRect(50,122,360,48),Qt::TextWordWrap|Qt::AlignTop,detail);
-        if(state==Saved)label(p,{50,170,360,22},QFileInfo(filePath).fileName(),13,purple,600);
         if(state==Downloading){
             const auto ratio=double(received)/latest.size;
             box(p,{50,170,295,7},3.5,lilac);

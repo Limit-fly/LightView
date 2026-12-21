@@ -1,16 +1,17 @@
-LightView 1.10.1 for Windows x64
+LightView 1.10.2 for Windows x64
 
 Getting started
   Extract the entire archive and run LightView.exe. Keep the libraries and plugin folders together.
-  Save any pins you need and quit the previous version from the tray before launching an update.
+  Save any pins you need and quit the previous version from the tray before a manual upgrade.
   LightView uses a single instance. Launching it again brings back the existing window.
 
-Checking for updates
-  In Settings or About, click Check for updates. The check runs only on request.
-  If a newer stable release is available, click Update to download the portable ZIP from GitHub.
-  After the size and SHA-256 checks pass, click Open folder to find it in Downloads.
-  Save your pins, quit the old app from the tray, extract the entire ZIP and run LightView.exe.
-  LightView never installs updates automatically. Release notes also provides a manual download link.
+Installing an update
+  Click Check for updates in Settings or About. Confirm the version and size, then click Update.
+  You can cancel the download. After verification LightView extracts the package, closes, updates
+  the program files in place and restarts. Settings, the current image and pins are restored.
+  Keep the program folder writable. If a file is locked, LightView tries to restore the old version.
+  Only one viewer runs per Windows user session. Opening a second image reuses the current window.
+
 
 Language
   Press Ctrl + , to open Settings. The second group selects the interface language.

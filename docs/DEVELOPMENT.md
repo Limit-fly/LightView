@@ -68,6 +68,9 @@ try {
 | --- | --- |
 | [language.h](../language.h) | 界面语言、Qt 翻译资源和侧栏固定位置 |
 | [main.cpp](../main.cpp) | 应用入口、单实例和本地进程间通信 |
+| [instance.h](../instance.h) | Windows 互斥锁、重复启动和进程间转交 |
+| [install.h](../install.h) | 解压、文件白名单、替换、回滚和重启 |
+| [session.h](../session.h) | 更新时暂存和恢复当前图片与可编辑贴图 |
 | [updater.h](../updater.h) | 手动查询 GitHub 正式版、下载、校验与错误提示 |
 | [viewer.h](../viewer.h) | 加载图片、同目录浏览、窗口边缘调整、缩放、托盘和配置 |
 | [design.h](../design.h) | 图标、圆角控件、菜单、设置与关闭弹窗 |
@@ -79,6 +82,19 @@ try {
 | [capturekey.h](../capturekey.h) | 全局快捷键、按键冲突处理和设置 |
 | [associations.h](../associations.h) | 文件类型注册与默认应用设置 |
 | [tests.h](../tests.h) | 界面交互、文件读写、图像像素和回归测试 |
+
+## 原位安装与单实例测试
+
+程序使用 Qt 6.12.0 的私有 `QZipReader`，构建时需要对应的 Qt Core 私有头文件。部署时请保持 Qt 运行库版本与构建套件一致。归档根目录必须与 `install.h` 的文件白名单一致。不要增加外层目录或单独的目录条目。生成归档后用测试程序实际解压并核对清单。未来改变包结构时，要先发布兼容新旧结构的过渡版本。
+
+主程序先取得当前用户会话的命名互斥锁，再注册仅限当前用户的本地通信服务。重复启动时转交文件名并等待确认。更新助手在单独的暂存目录中启动，核对父进程路径，取得安装锁并等待原进程退出。它为有变化的文件制作备份，逐个提交替换。写入失败或新版启动失败时尝试回滚，回滚失败时保留备份。设置不属于安装包。贴图的可编辑内容和图片路径通过用户配置目录内的临时会话交接。
+
+在独立测试目录里准备 `ViewerChecks.exe`、同套件运行库、`Qt6Test.dll` 及 `platforms/qoffscreen.dll`。以下测试使用临时配置以及程序副本，保留独立的测试目录供核对。
+
+```powershell
+./tests/upgrade.ps1 -Portable ./portable -Checks ./checks/staging/ViewerChecks.exe
+./checks/staging/ViewerChecks.exe --unpack-test ./LightView-win64.zip 1.10.2
+```
 
 ## 发布更新
 
@@ -107,7 +123,7 @@ Copy-Item qt.conf,LICENSE,THIRD_PARTY.md,docs/使用说明.txt,docs/Guide.txt po
 New-Item -ItemType Directory portable/docs | Out-Null
 Copy-Item docs/DEVELOPMENT.md portable/docs/
 Copy-Item licenses portable/ -Recurse
-Compress-Archive -Path portable/* -DestinationPath LightView-win64.zip
+[IO.Compression.ZipFile]::CreateFromDirectory((Resolve-Path portable).Path, (Join-Path (Get-Location) 'LightView-win64.zip'))
 Get-FileHash LightView-win64.zip -Algorithm SHA256
 ```
 

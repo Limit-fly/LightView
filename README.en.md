@@ -20,15 +20,18 @@
 2. Drag in an image or press **Ctrl + O**. Use the arrow keys to browse the folder and scroll to zoom around the pointer.
 3. Press **Ctrl + Shift + A** to select a screen area. Double-click inside to copy it, press **Ctrl + S** to save a PNG, or **Ctrl + P** to pin it.
 
-Before upgrading, save any pins you need and quit the running version from the system tray. Launching another copy activates the existing window.
+Before a manual upgrade, save any pins you need and quit the running version from the system tray. Launching another copy activates the existing window.
 
-## Check for updates
+## One-click updates and a single viewer
 
-Starting with **1.10.1**, open Settings (**Ctrl + ,**) or About (**F1**) and click **Check for updates**. Review the new version and download size. Select **Update** to download the portable ZIP from GitHub. LightView verifies the file size and SHA-256 and saves the archive to Downloads without overwriting existing files. Click **Open folder** to find it.
+Open Settings (**Ctrl + ,**) or About (**F1**) and select **Check for updates**. Review the version and size, then click **Update**. Starting with 1.10.2, LightView downloads the portable ZIP from GitHub, verifies its size and SHA-256, extracts the files, quits, replaces the app in place and restarts. You can cancel during download. The application folder must be writable.
 
-Save your pins and quit the old version from the tray. Extract the entire ZIP to a separate folder and run `LightView.exe`. The updater never runs the archive or replaces the app automatically. Older versions require a manual download for this first upgrade. Update requests are initiated by you and do not send images, file paths or preferences to GitHub.
+- Preferences, shortcuts, the save folder and associations are retained. LightView temporarily stores the current image path and pins under your user profile for restoration, then removes the session file. Images and settings stay local.
+- Verification or extraction errors leave the current app running. If a locked file prevents replacement, LightView attempts to restore and restart the previous version.
+- Only one viewer runs per Windows user session. Opening LightView again brings the existing window forward. Files opened in Explorer go to that window.
+- **Upgrading from 1.10.1 or earlier** requires one manual installation. Save your pins, quit from the tray, extract the entire ZIP and start 1.10.2. Older builds do not include the installer.
 
-[1.10.1 release notes](docs/RELEASE-v1.10.1.md#lightview-1101--english) · [1.10.0 release notes](docs/RELEASE-v1.10.0.md#lightview-1100--english)
+[1.10.2 release notes](docs/RELEASE-v1.10.2.md) · [1.10.1 release notes](docs/RELEASE-v1.10.1.md#lightview-1101--english) · [1.10.0 release notes](docs/RELEASE-v1.10.0.md#lightview-1100--english)
 
 ## Viewing and language
 

@@ -777,13 +777,15 @@ static void checkUpdateDialog(Viewer &viewer,QTemporaryDir &temp){
     REQUIRE(d.state==UpdateDialog::Failed&&!d.temp);shot("mismatch");
     REQUIRE(d.startFile());d.receive(payload+"x");REQUIRE(d.state==UpdateDialog::Failed&&!d.temp);
     REQUIRE(d.startFile());d.receive(payload);d.finishFile();
-    REQUIRE(d.state==UpdateDialog::Saved&&QFileInfo::exists(d.filePath));
-    const auto first=d.filePath;shot("saved");
-    REQUIRE(d.startFile());d.receive(payload);d.finishFile();
-    REQUIRE(d.filePath!=first&&QFileInfo::exists(first)&&QFileInfo::exists(d.filePath));
+    REQUIRE(d.state==UpdateDialog::Preparing&&QFileInfo::exists(d.filePath));
+    REQUIRE(!install::extract(d.filePath,d.latest.sha256,d.latest.version,temp.filePath("invalid")));
+    shot("prepare");d.setState(UpdateDialog::Restarting);shot("restart");
+    const auto archive=d.filePath;d.stop();REQUIRE(!QFileInfo::exists(archive));
+    REQUIRE(!install::stageName("../unsafe")&&!install::stageName(".LightView-update-XXXXXX/.."));
+    REQUIRE(install::stageName(".LightView-update-a1b2c3"));
     d.current=qApp->applicationVersion();d.readManifest();REQUIRE(d.state==UpdateDialog::Current);shot("current");
     d.manifest="invalid";d.readManifest();REQUIRE(d.state==UpdateDialog::Failed);
-    qInfo()<<"PASS update manifest, version order, cancellation, integrity, no overwrite and bilingual dialogs";
+    qInfo()<<"PASS update manifest, version order, cancellation, integrity, invalid archives and bilingual dialogs";
 }
 static int checkLiveUpdate(QTemporaryDir &temp){
     UpdateDialog d(nullptr);
@@ -804,7 +806,8 @@ static int checkLiveUpdate(QTemporaryDir &temp){
     wait();
     if(d.state!=UpdateDialog::Available)return 1;
     d.primary->click();wait();
-    if(d.state!=UpdateDialog::Saved)return 2;
+    if(d.state!=UpdateDialog::Preparing)return 2;
+    if(!install::extract(d.filePath,d.latest.sha256,d.latest.version,temp.filePath("unpacked")))return 5;
     QFile file(d.filePath);
     if(!file.open(QIODevice::ReadOnly)||file.read(2)!="PK")return 3;
     qInfo()<<"PASS GitHub update download"<<d.latest.version<<d.latest.sha256.toHex();
@@ -815,7 +818,55 @@ static int checkLiveUpdate(QTemporaryDir &temp){
     }
     return 0;
 }
+// Only compiled in ViewerChecks. These subprocesses use a temporary profile
+// and offscreen widgets. Never point a fixture at an existing installation.
+static void recordFixture(const QString &message){
+    QFile log(qEnvironmentVariable("LIGHTVIEW_TEST_PROFILE")+"/events.txt");
+    REQUIRE(log.open(QIODevice::Append));
+    log.write(message.toUtf8()+'\n');
+}
+static void startFixture(Viewer &viewer,const QStringList &args,bool restarting){
+    recordFixture("primary "+install::processId()+" "+args.value(1));
+    if(restarting){
+        bool found=false;
+        for(auto w:QApplication::topLevelWidgets())if(auto pin=dynamic_cast<DesktopPin*>(w)){
+            found=pin->marks.size()==1&&pin->marks[0].text=="中文 Test"&&pin->image.pixelColor(0,0)==Qt::red;
+        }
+        recordFixture(args[1]+(found?" restored":" missing"));
+        QTimer::singleShot(100,qApp,[]{QCoreApplication::exit(0);});
+    }else if(args.value(1)=="--fixture-race"){
+        QTimer::singleShot(6500,qApp,[&viewer]{
+            QCoreApplication::exit(viewer.picture.isNull()?12:0);
+        });
+    }else if(args.value(1)=="--fixture-update"){
+        QTimer::singleShot(100,&viewer,[&viewer,args]{
+            QImage pixels(50,40,QImage::Format_ARGB32);pixels.fill(Qt::red);
+            auto pin=new DesktopPin(pixels,QRect(30,30,50,40),viewer.screen(),&viewer.prefs);
+            Mark m;m.type=TypeTool;m.text="中文 Test";pin->marks<<m;pin->show();
+            UpdateDialog d(&viewer);
+            d.filePath=args.at(2);d.latest.sha256=QByteArray::fromHex(args.at(3).toLatin1());
+            d.latest.version=qApp->applicationVersion();d.setState(UpdateDialog::Preparing);
+            QTimer::singleShot(10,&d,[&]{viewer.installUpdate(d);if(!viewer.leaving)d.reject();});
+            d.exec();
+            if(!viewer.leaving){recordFixture(d.detail);QCoreApplication::exit(10);}
+        });
+    }else QTimer::singleShot(0,qApp,[]{QCoreApplication::exit(11);});
+}
 int runTests(QApplication &app,const QStringList &input){
+    if(input.value(1)=="--unpack-test"){
+        QTemporaryDir stage;
+        const auto path=input.at(2);
+        QFile zip(path);REQUIRE(zip.open(QIODevice::ReadOnly));
+        const auto digest=QCryptographicHash::hash(zip.readAll(),QCryptographicHash::Sha256);
+        if(!install::extract(path,digest,input.at(3),stage.path()+"/files")){
+            QZipReader archive(path);
+            qInfo()<<"Cannot extract"<<archive.count()<<archive.status();
+            for(auto entry:archive.fileInfoList())if(!entry.isFile||!install::files().contains(entry.filePath))
+                qInfo()<<"Unexpected entry"<<entry.filePath<<entry.isFile;
+            return 8;
+        }
+        qInfo()<<"PASS archive"<<input.at(3);return 0;
+    }
     QTemporaryDir temp;REQUIRE(temp.isValid());
     if(input.contains("--live-update")){setLanguage(English);return checkLiveUpdate(temp);}
     auto args=input;

@@ -4,6 +4,7 @@
 #include "associations.h"
 #include "imageinfo.h"
 #include "editor.h"
+#include "session.h"
 #include "capturekey.h"
 
 namespace ui {
@@ -229,8 +230,9 @@ public:
                 d.keyButton->update();
             });
         }
-        if(d.updateButton)connect(d.updateButton,&QAbstractButton::clicked,&d,[&d]{
+        if(d.updateButton)connect(d.updateButton,&QAbstractButton::clicked,&d,[this,&d]{
             UpdateDialog dialog(&d);
+            dialog.verified=[this](UpdateDialog &dialog){installUpdate(dialog);};
             constrain(&dialog,d.geometry().center()-dialog.rect().center(),d.screen());
             dialog.check();
             dialog.exec();
@@ -257,6 +259,54 @@ public:
         if(d.remember&&d.remember->isChecked()&&(result==ToTray||result==ExitApp))
             saveCloseAction(result);
         return result;
+    }
+    void installUpdate(UpdateDialog &dialog){
+        const auto root=QCoreApplication::applicationDirPath();
+        QTemporaryDir stage(root+"/.LightView-update-XXXXXX");
+        if(!stage.isValid()||!install::safeTree(root)){
+            dialog.fail(uiText("程序目录不可写或包含链接，请检查安装位置。","Check write access to the app folder and remove directory links."));return;
+        }
+        const QString directory=stage.path();
+        const QString archive=dialog.filePath;
+        const Release release=dialog.latest;
+        bool extracted=false;
+        QEventLoop wait;
+        auto job=QThread::create([&]{
+            extracted=install::extract(archive,release.sha256,release.version,directory+"/files");
+        });
+        connect(job,&QThread::finished,&wait,&QEventLoop::quit);
+        job->start();wait.exec();job->wait();delete job;
+        dialog.temp.reset();
+        if(!extracted){
+            dialog.fail(uiText("解压或版本核验失败。请检查磁盘空间后重试。","Extraction or version check failed. Check free space and retry."));return;
+        }
+        dialog.setState(UpdateDialog::Restarting);dialog.repaint();
+        if(!saveSession(prefs,directory,filePath)){
+            dialog.fail(uiText("无法保存设置或贴图，已取消更新。","Could not save settings or pins. Update cancelled."));return;
+        }
+        const QString helper=directory+"/files/LightView.exe";
+        qint64 workerPid=0;
+        bool ready=false;
+        if(install::runDetached(helper,{"--apply-update",install::processId()},&workerPid)){
+            Handle worker(install::processHandle(DWORD(workerPid)));
+            QElapsedTimer elapsed;elapsed.start();
+            while(worker.value&&elapsed.elapsed()<20000&&WaitForSingleObject(worker.value,40)==WAIT_TIMEOUT){
+                QFile file(directory+"/ready");
+                if(file.open(QIODevice::ReadOnly)&&file.readAll().toLongLong()==workerPid){
+                    ready=install::put(directory+"/go","ok");break;
+                }
+                QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
+            }
+        }
+        if(!ready){
+            QFile::remove(sessionPath(prefs,directory));
+            dialog.fail(uiText("新版未能启动，已保留原版本。","The update could not start. The original version is intact."));return;
+        }
+        stage.setAutoRemove(false);
+        // Quit requests may be vetoed by the modal install dialog. End every
+        // nested event loop after handoff, without invoking the close prompt.
+        leaving=true;captureKey.release();tray.hide();menu.hide();hide();
+        QCoreApplication::exit(0);
     }
     void settings(){sheet(Settings);}
     void restore(){showNormal();raise();activateWindow();syncHover(mapFromGlobal(QCursor::pos()));}
