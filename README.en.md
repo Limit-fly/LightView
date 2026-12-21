@@ -22,6 +22,14 @@
 
 Before upgrading, save any pins you need and quit the running version from the system tray. Launching another copy activates the existing window.
 
+## Check for updates
+
+Starting with **1.10.1**, open Settings (**Ctrl + ,**) or About (**F1**) and click **Check for updates**. Review the new version and download size. Select **Update** to download the portable ZIP from GitHub. LightView verifies the file size and SHA-256 and saves the archive to Downloads without overwriting existing files. Click **Open folder** to find it.
+
+Save your pins and quit the old version from the tray. Extract the entire ZIP to a separate folder and run `LightView.exe`. The updater never runs the archive or replaces the app automatically. Older versions require a manual download for this first upgrade. Update requests are initiated by you and do not send images, file paths or preferences to GitHub.
+
+[1.10.1 release notes](docs/RELEASE-v1.10.1.md#lightview-1101--english) · [1.10.0 release notes](docs/RELEASE-v1.10.0.md#lightview-1100--english)
+
 ## Viewing and language
 
 Move the pointer away to hide the controls. Right-click the image and choose **Image info** for dimensions, file details, zoom and shortcuts.

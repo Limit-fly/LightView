@@ -707,6 +707,7 @@ static void checkLanguages(Viewer &v,QApplication &app,QTemporaryDir &temp){
             bool en=mode==English;
             REQUIRE(english==en&&v.prefs.value("ui/language").toInt()==mode);
             REQUIRE(d->windowTitle()==(en?"Settings":"设置"));
+            REQUIRE(d->updateButton->text()==(en?"Check for updates":"检查更新"));
             REQUIRE(d->folderButton->text()==(en?"Default save folder":"默认保存位置"));
             REQUIRE(d->folderButton->detail==before);
             REQUIRE(v.filePath==saved&&v.windowTitle()==QFileInfo(saved).fileName()+(en?"  ·  LightView":"  ·  轻览"));
@@ -752,8 +753,71 @@ static void checkLanguages(Viewer &v,QApplication &app,QTemporaryDir &temp){
     REQUIRE(v.filePath==saved);
     qInfo()<<"PASS bilingual settings, live menus, folder shortcuts, location bar and unchanged paths";
 }
+static void checkUpdateDialog(Viewer &viewer,QTemporaryDir &temp){
+    UpdateDialog d(&viewer);
+    d.destination=temp.filePath("updates");
+    d.current="1.9.9";
+    const QByteArray payload="example archive contents";
+    d.manifest=QJsonDocument(QJsonObject{{"version","1.10.0"},{"size",int(payload.size())},
+        {"sha256",QString::fromLatin1(QCryptographicHash::hash(payload,QCryptographicHash::Sha256).toHex())}}).toJson();
+    d.readManifest();
+    REQUIRE(d.state==UpdateDialog::Available);
+    REQUIRE(!d.latest.newerThan("1.10.0")&&!d.latest.newerThan("1.11.0"));
+    REQUIRE(Release::parse(QByteArray(d.manifest).replace("1.10.0","1.10.0-test")).version.isEmpty());
+    REQUIRE(!Release::trusted(QUrl("http://github.com/"))&&!Release::trusted(QUrl("https://github.com.invalid/")));
+    REQUIRE(Release::trusted(d.latest.archive()));
+    REQUIRE(d.primary->text().startsWith(english?"Update":"更新"));
+    d.show();QTest::qWait(60);
+    auto shot=[&](QString name){snapshot(d,name+(english?"-en":"-zh"));};
+    shot("available");checkSettingsDrag(d,&d);
+    REQUIRE(d.startFile());d.receive(payload.left(12));shot("transfer");
+    auto part=d.temp->fileName();
+    d.secondary->click();REQUIRE(!QFileInfo::exists(part)&&!d.active);
+    REQUIRE(d.startFile());d.receive(QByteArray(payload.size(),'x'));d.finishFile();
+    REQUIRE(d.state==UpdateDialog::Failed&&!d.temp);shot("mismatch");
+    REQUIRE(d.startFile());d.receive(payload+"x");REQUIRE(d.state==UpdateDialog::Failed&&!d.temp);
+    REQUIRE(d.startFile());d.receive(payload);d.finishFile();
+    REQUIRE(d.state==UpdateDialog::Saved&&QFileInfo::exists(d.filePath));
+    const auto first=d.filePath;shot("saved");
+    REQUIRE(d.startFile());d.receive(payload);d.finishFile();
+    REQUIRE(d.filePath!=first&&QFileInfo::exists(first)&&QFileInfo::exists(d.filePath));
+    d.current=qApp->applicationVersion();d.readManifest();REQUIRE(d.state==UpdateDialog::Current);shot("current");
+    d.manifest="invalid";d.readManifest();REQUIRE(d.state==UpdateDialog::Failed);
+    qInfo()<<"PASS update manifest, version order, cancellation, integrity, no overwrite and bilingual dialogs";
+}
+static int checkLiveUpdate(QTemporaryDir &temp){
+    UpdateDialog d(nullptr);
+    d.current="1.9.0";d.destination=temp.path();
+    QElapsedTimer timer;timer.start();
+    d.check();
+    auto wait=[&]{
+        qint64 reportAt=timer.elapsed()+15000;
+        while(d.active&&timer.elapsed()<600000){
+            QTest::qWait(60);
+            if(timer.elapsed()>=reportAt){
+                qInfo()<<"Progress"<<d.received<<"of"<<d.latest.size;
+                reportAt+=15000;
+            }
+        }
+        qInfo()<<"State"<<d.state<<d.latest.version<<d.received<<d.detail;
+    };
+    wait();
+    if(d.state!=UpdateDialog::Available)return 1;
+    d.primary->click();wait();
+    if(d.state!=UpdateDialog::Saved)return 2;
+    QFile file(d.filePath);
+    if(!file.open(QIODevice::ReadOnly)||file.read(2)!="PK")return 3;
+    qInfo()<<"PASS GitHub update download"<<d.latest.version<<d.latest.sha256.toHex();
+    if(d.latest.version==qApp->applicationVersion()){
+        d.current=qApp->applicationVersion();d.readManifest();
+        if(d.state!=UpdateDialog::Current)return 4;
+        qInfo()<<"PASS current version";
+    }
+    return 0;
+}
 int runTests(QApplication &app,const QStringList &input){
     QTemporaryDir temp;REQUIRE(temp.isValid());
+    if(input.contains("--live-update")){setLanguage(English);return checkLiveUpdate(temp);}
     auto args=input;
     const bool useEnglish=args.removeAll("--english")>0;
     if(args.size()==1)args=makeFixtures(temp);
@@ -769,6 +833,7 @@ int runTests(QApplication &app,const QStringList &input){
     REQUIRE(v.load(args.at(1)));app.processEvents();v.hoverTimer.stop();
     REQUIRE(v.picture.size()==QSize(7584,3752));
     checkLanguages(v,app,temp);
+    checkUpdateDialog(v,temp);
     auto leave=[&]{QEvent ev(QEvent::Leave);QApplication::sendEvent(&v,&ev);};
     leave();const QRect corner(12,12,qMin(260,v.width()-120),56);
     const auto pixels=v.grab(corner).toImage();

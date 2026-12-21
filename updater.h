@@ -1,0 +1,211 @@
+#pragma once
+#include "design.h"
+#include <QtNetwork/QNetworkAccessManager>
+#include <QtNetwork/QNetworkReply>
+#include <memory>
+
+namespace ui {
+struct Release {
+    QString version;
+    qint64 size=0;
+    QByteArray sha256;
+    static QString base(){return "https://github.com/Limit-fly/LightView/releases/";}
+    QUrl archive()const{return QUrl(base()+"download/v"+version+"/LightView-win64.zip");}
+    static Release parse(const QByteArray &bytes){
+        const auto data=QJsonDocument::fromJson(bytes).object();
+        const QString version=data.value("version").toString();
+        const QString hash=data.value("sha256").toString();
+        const auto size=data.value("size").toInteger();
+        static const QRegularExpression validVersion(R"(\A(?:0|[1-9]\d{0,5})(?:\.(?:0|[1-9]\d{0,5})){2}\z)");
+        static const QRegularExpression digest(R"(\A[0-9a-fA-F]{64}\z)");
+        if(!validVersion.match(version).hasMatch()||!digest.match(hash).hasMatch()||
+           size<=0||size>256*1024*1024)return {};
+        return {version,size,QByteArray::fromHex(hash.toLatin1())};
+    }
+    bool newerThan(const QString &current)const{
+        return QVersionNumber::fromString(version)>QVersionNumber::fromString(current);
+    }
+    static bool trusted(const QUrl &url){
+        return url.scheme()=="https"&&url.userInfo().isEmpty()&&url.port(443)==443&&
+            (url.host()=="github.com"||url.host()=="release-assets.githubusercontent.com"||
+             url.host()=="objects.githubusercontent.com");
+    }
+};
+
+class UpdateDialog final:public QDialog {
+public:
+    enum State { Checking, Current, Available, Downloading, Saved, Failed };
+    State state=Checking;
+    Release latest;
+    QString current=qApp->applicationVersion(),destination=QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
+    QString filePath,headline,detail;
+    Button *primary,*secondary;
+    QNetworkAccessManager network;
+    QNetworkReply *active=nullptr;
+    QByteArray manifest;
+    std::unique_ptr<QTemporaryFile> temp;
+    QCryptographicHash hash{QCryptographicHash::Sha256};
+    qint64 received=0;
+
+    explicit UpdateDialog(QWidget *owner):QDialog(owner,Qt::Dialog|Qt::FramelessWindowHint|Qt::NoDropShadowWindowHint){
+        setAttribute(Qt::WA_TranslucentBackground);
+        setFixedSize(460,299);
+        setWindowTitle(uiText("检查更新","Check for updates"));
+        new SettingsDrag(this);
+        button(this,Close,uiText("关闭","Close"),Round,{392,30,36,36},[this]{reject();});
+        secondary=button(this,None,uiText("版本说明","Release notes"),Soft,{36,217,171,46},[this]{
+            if(state==Checking||state==Downloading){reject();return;}
+            QDesktopServices::openUrl(QUrl(Release::base()+(latest.version.isEmpty()?"latest":"tag/v"+latest.version)));
+        });
+        primary=button(this,None,uiText("检查更新","Check for updates"),Filled,{217,217,207,46},[this]{
+            if(state==Available)download();
+            else if(state==Failed)check();
+            else if(state==Saved)QDesktopServices::openUrl(QUrl::fromLocalFile(destination));
+            else if(state==Current)accept();
+        });
+        setState(Checking);
+    }
+    ~UpdateDialog()override{stop();}
+    void stop(){
+        if(auto reply=std::exchange(active,nullptr)){
+            reply->disconnect(this);
+            if(reply->isRunning())reply->abort();
+            reply->deleteLater();
+        }
+        temp.reset();
+    }
+    void done(int result)override{stop();QDialog::done(result);}
+    void setState(State next,QString error={}){
+        state=next;
+        const bool busy=state==Checking||state==Downloading;
+        QString action;
+        switch(state){
+        case Checking:
+            headline=uiText("正在检查新版本…","Checking for updates…");
+            detail=uiText("正在读取 GitHub 上的最新正式版信息。","Looking up the latest stable release on GitHub.");
+            action=uiText("检查中…","Checking…");break;
+        case Current:
+            headline=uiText("已是最新版本","You’re up to date");
+            detail=uiText("没有比当前版本更新的正式版。","No newer stable release is available.");
+            action=uiText("完成","Done");break;
+        case Available:
+            headline=uiText("发现新版本 ","New version available   ")+latest.version;
+            detail=uiText("从 GitHub 下载免安装包，保存到系统下载文件夹。","Download the portable ZIP from GitHub to your Downloads folder.");
+            action=uiText("更新","Update")+QString("  ·  %1 MB").arg(latest.size/1000000.,0,'f',1);break;
+        case Downloading:
+            headline=uiText("正在下载版本 ","Downloading version ")+latest.version;
+            detail=uiText("下载完成后将自动校验文件。","The download will be verified before saving.");
+            action=uiText("下载中…","Downloading…");break;
+        case Saved:
+            headline=uiText("下载完成，校验通过","Download verified");
+            detail=uiText("请先保存贴图并从托盘退出旧版。完整解压后运行新版。","Save your pins and quit from the tray. Extract the entire ZIP and run the new version.");
+            action=uiText("打开文件夹","Open folder");break;
+        case Failed:
+            headline=uiText("更新未完成","Update unsuccessful");detail=error;
+            action=uiText("重试","Retry");break;
+        }
+        secondary->setText(busy?uiText("取消","Cancel"):uiText("版本说明","Release notes"));
+        secondary->setAccessibleName(secondary->text());
+        primary->setText(action);primary->setAccessibleName(action);primary->setEnabled(!busy);
+        primary->setAccessibleDescription(headline+" "+detail);
+        update();
+    }
+    void fail(QString message){stop();setState(Failed,message);}
+    void fileError(){
+        fail(uiText("无法写入下载文件夹，请检查可用空间和写入权限。","Check free space and write access to your Downloads folder."));
+    }
+    void check(){
+        stop();latest={};manifest.clear();received=0;
+        setState(Checking);
+        request(QUrl(Release::base()+"latest/download/LightView-update.json"));
+    }
+    void readManifest(){
+        latest=Release::parse(manifest);
+        if(latest.version.isEmpty()){
+            fail(uiText("版本信息无效，请稍后重试或查看版本说明。","Invalid release information. Retry later or open the release notes."));
+            return;
+        }
+        setState(latest.newerThan(current)?Available:Current);
+    }
+    bool startFile(){
+        if(destination.isEmpty()||!QDir().mkpath(destination)){fileError();return false;}
+        temp=std::make_unique<QTemporaryFile>(QDir(destination).filePath(".LightView-XXXXXX.part"));
+        if(!temp->open()){fileError();return false;}
+        hash.reset();received=0;setState(Downloading);return true;
+    }
+    void download(){
+        if(state==Available&&startFile())request(latest.archive());
+    }
+    void receive(const QByteArray &chunk){
+        if(chunk.isEmpty())return;
+        received+=chunk.size();
+        if(received>(state==Checking?16384:latest.size)){
+            fail(uiText("收到的数据过大，已停止下载。","Response exceeds the expected size. Download stopped."));return;
+        }
+        if(state==Checking){manifest+=chunk;return;}
+        if(!temp||temp->write(chunk)!=chunk.size()){fileError();return;}
+        hash.addData(chunk);update();
+    }
+    void finishFile(){
+        if(received!=latest.size||hash.result()!=latest.sha256){
+            fail(uiText("文件大小或校验值不符，已丢弃下载文件。","Size or checksum mismatch. The download was discarded."));return;
+        }
+        if(!temp->flush()){fileError();return;}
+        temp->close();
+        const auto stem=QDir(destination).filePath("LightView-"+latest.version+"-win64");
+        for(int i=0;i<1000;++i){
+            auto path=stem+(i?QString(" (%1)").arg(i):QString())+".zip";
+            if(QFileInfo::exists(path))continue;
+            if(!temp->rename(path)){fileError();return;}
+            temp->setAutoRemove(false);temp.reset();filePath=path;
+            setState(Saved);return;
+        }
+        fileError();
+    }
+    void request(const QUrl &url){
+        QNetworkRequest req(url);
+        req.setHeader(QNetworkRequest::UserAgentHeader,"LightView/"+qApp->applicationVersion());
+        req.setRawHeader("Cache-Control","no-cache");
+        req.setTransferTimeout(30000);
+        req.setMaximumRedirectsAllowed(5);
+        req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::UserVerifiedRedirectPolicy);
+        auto reply=active=network.get(req);
+        reply->setReadBufferSize(256*1024);
+        connect(reply,&QNetworkReply::redirected,this,[this,reply](const QUrl &to){
+            if(Release::trusted(reply->url().resolved(to)))reply->redirectAllowed();
+            else fail(uiText("下载地址异常，已停止更新。","Unexpected download host. Update stopped."));
+        });
+        connect(reply,&QIODevice::readyRead,this,[this,reply]{
+            const auto data=reply->readAll();
+            if(reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt()==200)receive(data);
+        });
+        connect(reply,&QNetworkReply::finished,this,[this,reply]{
+            active=nullptr;reply->deleteLater();
+            if(reply->error()!=QNetworkReply::NoError||reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt()!=200){
+                fail(uiText("无法从 GitHub 获取更新，请检查网络后重试，或打开版本说明手动下载。",
+                            "Could not reach GitHub. Check your connection or open the release notes to download manually."));return;
+            }
+            receive(reply->readAll());
+            if(state==Checking)readManifest();
+            else if(state==Downloading)finishFile();
+        });
+    }
+    void paintEvent(QPaintEvent*)override{
+        QPainter p(this);surface(p,rect(),26);
+        box(p,{36,30,40,40},14,lilac);lvIcon(p,state==Saved||state==Current?Tick:Info,{56,50},22,purple);
+        label(p,{88,27,280,26},windowTitle(),19,ink,600);
+        label(p,{89,53,280,19},uiText("当前版本 ","Current version ")+current,12,muted);
+        box(p,{35,84,390,119},18,pale);
+        label(p,{50,93,359,27},headline,16,state==Failed?danger:ink,600);
+        p.setFont(lvFont(14));p.setPen(muted);
+        p.drawText(QRect(50,122,360,48),Qt::TextWordWrap|Qt::AlignTop,detail);
+        if(state==Saved)label(p,{50,170,360,22},QFileInfo(filePath).fileName(),13,purple,600);
+        if(state==Downloading){
+            const auto ratio=double(received)/latest.size;
+            box(p,{50,170,295,7},3.5,lilac);
+            if(ratio>0)box(p,{50,170,295*ratio,7},3.5,purple);
+            label(p,{350,158,60,30},QString::number(int(ratio*100))+"%",13,purple,500,Qt::AlignCenter);
+        }
+    }
+};
+}

@@ -1,5 +1,6 @@
 #pragma once
 #include "design.h"
+#include "updater.h"
 #include "associations.h"
 #include "imageinfo.h"
 #include "editor.h"
@@ -228,6 +229,12 @@ public:
                 d.keyButton->update();
             });
         }
+        if(d.updateButton)connect(d.updateButton,&QAbstractButton::clicked,&d,[&d]{
+            UpdateDialog dialog(&d);
+            constrain(&dialog,d.geometry().center()-dialog.rect().center(),d.screen());
+            dialog.check();
+            dialog.exec();
+        });
         if(d.folderButton){
             showSaveDirectory(d);
             connect(d.folderButton,&QAbstractButton::clicked,&d,[this,&d]{selectSaveDirectory(d);});

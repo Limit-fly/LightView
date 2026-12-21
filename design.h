@@ -338,7 +338,7 @@ public:
     Page page;QString message;
     RememberChoice *remember=nullptr;
     QButtonGroup closeOptions,languages;
-    Button *formatButton=nullptr,*keyButton=nullptr,*folderButton=nullptr;
+    Button *updateButton=nullptr,*formatButton=nullptr,*keyButton=nullptr,*folderButton=nullptr;
     Sheet(Page type,QWidget *parent,QString msg={},CloseAction action=AskOnClose):QDialog(parent,Qt::Dialog|Qt::FramelessWindowHint|Qt::NoDropShadowWindowHint),page(type),message(msg){
         setAttribute(Qt::WA_TranslucentBackground);setWindowIcon(qApp->windowIcon());
         setFixedSize(416,type==Settings?558:type==About?326:type==Error?254:282);
@@ -351,6 +351,7 @@ public:
             button(this,Hide,uiText("隐藏到托盘","Hide to tray"),Filled,{186,197,194,48},[this]{done(ToTray);});
         } else if(page==Settings) {
             new SettingsDrag(this);
+            updateButton=new Button(this,None,Caption("检查更新","Check for updates"),Soft,{188,29,153,36});
             onLanguageChanged(this,[this]{setWindowTitle(uiText("设置","Settings"));update();});
             auto options=[this](QButtonGroup &group,int y,int current,QList<Caption> names){
                 for(int i=0;i<names.size();++i){
@@ -364,6 +365,10 @@ public:
             keyButton=new Button(this,Snip,Caption("截图快捷键","Capture shortcut"),LinkRow,{34,321,348,62});
             folderButton=new Button(this,Folder,Caption("默认保存位置","Default save folder"),LinkRow,{34,391,348,62},QDir::toNativeSeparators(saveDirectory()));
             formatButton=new Button(this,Photo,Caption("默认看图软件","Default image viewer"),LinkRow,{34,461,348,62});
+        } else if(page==About){
+            new SettingsDrag(this);
+            updateButton=new Button(this,None,Caption("检查更新","Check for updates"),Soft,{36,245,169,46});
+            button(this,None,uiText("知道了","OK"),Filled,{215,245,165,46},[this]{accept();});
         } else button(this,None,uiText("知道了","OK"),Filled,{123,height()-81,170,46},[this]{accept();});
     }
     void paintEvent(QPaintEvent*) override {

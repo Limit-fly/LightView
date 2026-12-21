@@ -68,6 +68,7 @@ try {
 | --- | --- |
 | [language.h](../language.h) | 界面语言、Qt 翻译资源和侧栏固定位置 |
 | [main.cpp](../main.cpp) | 应用入口、单实例和本地进程间通信 |
+| [updater.h](../updater.h) | 手动查询 GitHub 正式版、下载、校验与错误提示 |
 | [viewer.h](../viewer.h) | 加载图片、同目录浏览、窗口边缘调整、缩放、托盘和配置 |
 | [design.h](../design.h) | 图标、圆角控件、菜单、设置与关闭弹窗 |
 | [imageinfo.h](../imageinfo.h) | 图片详情和等比缩放手柄 |
@@ -79,6 +80,21 @@ try {
 | [associations.h](../associations.h) | 文件类型注册与默认应用设置 |
 | [tests.h](../tests.h) | 界面交互、文件读写、图像像素和回归测试 |
 
+## 发布更新
+
+更新只在用户操作时发起。查询地址为 `https://github.com/Limit-fly/LightView/releases/latest/download/LightView-update.json`。软件按数字比较三段版本号，并从同一仓库的精确版本标签下载 ZIP。不要复用或覆盖已经发布的版本。下载大小上限为 256 MiB。
+
+每次发布时同步修改工程和程序版本、两种语言的说明、第三方说明及发行记录。把 `tls/qschannelbackend.dll` 随包部署，在没有 Qt 开发环境的机器上检查 HTTPS。用下面的命令生成版本文件。新建草稿，上传免安装包、源码包、版本文件和校验清单，核对后发布为最新正式版。
+
+```powershell
+$version = (Get-Item portable/LightView.exe).VersionInfo.ProductVersion -replace '\.0$', ''
+$file = Get-Item LightView-win64.zip
+@{version=$version;size=$file.Length;sha256=(Get-FileHash $file.FullName).Hash.ToLower()} |
+    ConvertTo-Json -Compress | Set-Content LightView-update.json -Encoding ascii
+```
+
+常规回归测试使用模拟数据，检查版本顺序、错误数据、下载取消、同名保护和校验失败。发布后可单独运行 `ViewerChecks.exe --live-update`，临时模拟旧版本并下载 GitHub 上的正式版进行核验。该测试仅写入临时目录。
+
 ## 制作免安装包
 
 在仓库根目录执行以下命令，使用全新的输出目录。部署工具应与构建所用的 Qt 套件匹配。
@@ -86,7 +102,7 @@ try {
 ```powershell
 New-Item -ItemType Directory portable | Out-Null
 Copy-Item build/release/LightView.exe portable/
-windeployqt --release --no-translations --no-opengl-sw --no-system-d3d-compiler --exclude-plugins qpdf,qdirect2d,qminimal,qoffscreen,qnetworklistmanager,qschannelbackend,qopensslbackend,qcertonlybackend portable/LightView.exe
+windeployqt --release --no-translations --no-opengl-sw --no-system-d3d-compiler --exclude-plugins qpdf,qdirect2d,qminimal,qoffscreen,qnetworklistmanager,qopensslbackend,qcertonlybackend portable/LightView.exe
 Copy-Item qt.conf,LICENSE,THIRD_PARTY.md,docs/使用说明.txt,docs/Guide.txt portable/
 New-Item -ItemType Directory portable/docs | Out-Null
 Copy-Item docs/DEVELOPMENT.md portable/docs/
