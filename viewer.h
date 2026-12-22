@@ -50,7 +50,7 @@ public:
     QDateTime currentModified;
     QTimer fitTimer;
     QTimer hoverTimer;
-    QString filePath,format;
+    QString filePath,imageName,format;
     QImage picture,cache;
     double zoom=1;
     QPointF pan,originPan;
@@ -165,8 +165,9 @@ public:
 #endif
     }
     void updateTitle(){
-        setWindowTitle(filePath.isEmpty()?uiText("轻览","LightView"):
-                       QFileInfo(filePath).fileName()+uiText("  ·  轻览","  ·  LightView"));
+        imageName=QFileInfo(filePath).fileName();
+        setWindowTitle(imageName.isEmpty()?uiText("轻览","LightView"):
+                       imageName+uiText("  ·  轻览","  ·  LightView"));
     }
     void updateTrayTip(){
         tray.setToolTip(uiText("轻览  ·  截图  ","LightView  ·  Capture  ")+captureKey.description());
@@ -722,6 +723,17 @@ public:
         }
         return QWidget::eventFilter(obj,e);
     }
+    QRect previewHintArea()const{
+        const auto b=previewBtn->geometry();
+        // On narrow canvases keep the first row available for the filename.
+        if(width()<390)return {width()-144,b.bottom()+3,132,26};
+        return {b.x()-140,b.y()+(b.height()-28)/2,132,28};
+    }
+    QRect imageNameArea()const{
+        const auto b=previewBtn->geometry();
+        const int end=previewHint&&width()>=390?previewHintArea().x():b.x();
+        return {12,b.y()+(b.height()-28)/2,end-20,28};
+    }
     void syncPreviews(){
         if(!previewBtn->isChecked()||picture.isNull()||!isVisible()||isMinimized()||windowOpacity()==0){
             previews.hide();return;
@@ -731,7 +743,7 @@ public:
         const int outside=x()+width()+Previews::gap;
         const int right=screen()->availableGeometry().right()+1;
         const bool inside=outside+Previews::panelWidth>right;
-        const int inset=inside?previewBtn->geometry().bottom()+7:0;
+        const int inset=inside?qMax(previewBtn->geometry().bottom(),previewHintArea().bottom())+7:0;
         const int left=inside?qMin(x()+width(),right)-64-Previews::panelWidth:outside;
         previews.setGeometry(left,y()+inset,Previews::panelWidth,height()-inset);
         if(!previews.isVisible())previews.show();
@@ -890,9 +902,9 @@ public:
             }
             p.setRenderHint(QPainter::SmoothPixmapTransform,true);
             p.drawImage(imageBounds(),cache.isNull()?picture:cache);
-            if(previewHint&&previewBtn->isVisible()){
-                const QRect b=previewBtn->geometry();
-                previewCaption(p,previewBtn->text(),QRect(8,b.y()+(b.height()-28)/2,b.x()-16,28),true);
+            if(previewBtn->isVisible()){
+                if(!imageName.isEmpty())previewCaption(p,imageName,imageNameArea(),Qt::AlignLeft);
+                if(previewHint)previewCaption(p,previewBtn->text(),previewHintArea(),Qt::AlignRight);
             }
             if(hotEdges||(customFrame&&frameHover)){
                 p.setPen(QPen(QColor(182,174,243,165),1));

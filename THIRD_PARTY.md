@@ -1,6 +1,6 @@
 # 组件与源码来源
 
-轻览 LightView 1.10.12 自有源码采用 **GNU GPL v3.0 only**。许可全文见 [LICENSE](LICENSE)。对应版本的源码包 LightView-1.10.12-source.zip 包含项目文件、构建说明和测试。
+轻览 LightView 1.10.13 自有源码采用 **GNU GPL v3.0 only**。许可全文见 [LICENSE](LICENSE)。对应版本的源码包 LightView-1.10.13-source.zip 包含项目文件、构建说明和测试。
 
 Windows x64 免安装包包含以下独立的动态链接库和插件。各组件保留原有的版权声明与许可。
 

@@ -2,13 +2,26 @@
 #include "design.h"
 
 namespace ui {
-// Paint the hint in place so it never moves the controls or intercepts clicks.
-inline void previewCaption(QPainter &p,const QString &text,QRect area,bool alignRight=false){
+// Paint captions in place so they never move controls or intercept clicks.
+inline QString captionText(const QString &text,int width){
     const QFontMetrics metrics(lvFont(13,500));
-    const auto shown=metrics.elidedText(text,Qt::ElideMiddle,area.width()-18);
+    const int available=width-18;
+    if(metrics.horizontalAdvance(text)<=available)return text;
+    const auto dot=text.lastIndexOf('.');
+    if(dot>0){
+        const QString suffix=text.mid(dot);
+        const int room=available-metrics.horizontalAdvance(suffix);
+        if(room>=metrics.horizontalAdvance(QChar(0x2026)))
+            return metrics.elidedText(text.left(dot),Qt::ElideMiddle,room)+suffix;
+    }
+    return metrics.elidedText(text,Qt::ElideMiddle,available);
+}
+inline void previewCaption(QPainter &p,const QString &text,QRect area,Qt::Alignment align=Qt::AlignHCenter){
+    const QFontMetrics metrics(lvFont(13,500));
+    const auto shown=captionText(text,area.width());
     const int w=qMin(area.width(),metrics.horizontalAdvance(shown)+18);
     const int space=area.width()-w;
-    const QRect r(area.left()+(alignRight?space:space/2),area.top(),w,area.height());
+    const QRect r(area.left()+(align==Qt::AlignRight?space:align==Qt::AlignLeft?0:space/2),area.top(),w,area.height());
     p.save();p.setRenderHint(QPainter::Antialiasing);
     box(p,r,r.height()/2.,QColor(28,27,44,236),QColor(255,255,255,70));
     label(p,r,shown,13,Qt::white,500,Qt::AlignCenter);

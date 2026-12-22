@@ -120,9 +120,11 @@ static void checkNeighbors(Viewer &v,const QTemporaryDir &temp){
     const auto fitted=v.nearby.value(3).fitted.cacheKey();
     v.syncHover(v.rect().center());QTest::mouseClick(v.nextBtn,Qt::LeftButton);
     REQUIRE(v.position==3&&v.picture.cacheKey()==after&&v.cache.cacheKey()==fitted);
+    REQUIRE(v.imageName=="frame 3.png");
     REQUIRE(v.picture.pixelColor(0,0)==QColor(60,110,200)&&v.geometry()==frame);
     QTest::keyClick(&v,Qt::Key_Left);
     REQUIRE(v.position==2&&v.picture.cacheKey()==before&&v.zoom==v.fit());
+    REQUIRE(v.imageName=="frame 2.png");
     waitPair();
     write(3,Qt::red,{800,600});
     v.step(1);awaitImage(v,3);
@@ -178,7 +180,10 @@ static void checkPreviews(Viewer &v,const QTemporaryDir &temp){
         REQUIRE(v.previewHint&&v.previewBtn->x()>v.width()/2);
         REQUIRE(v.previewBtn->geometry().right()+7==v.minus->x());
         REQUIRE(v.previewBtn->y()==v.closeBtn->y());
-        REQUIRE(QFontMetrics(lvFont(13,500)).horizontalAdvance(v.previewBtn->text())+34<=v.previewBtn->x());
+        REQUIRE(captionText(v.previewBtn->text(),v.previewHintArea().width())==v.previewBtn->text());
+        REQUIRE(!v.previewHintArea().intersects(v.imageNameArea()));
+        REQUIRE(!v.imageNameArea().intersects(v.previewBtn->geometry()));
+        REQUIRE(v.imageName==QFileInfo(v.filePath).fileName());
     };
     leave(v.previewBtn);
     const QRect hintArea(8,12,v.previewBtn->x()-16,v.previewBtn->height());
@@ -211,6 +216,8 @@ static void checkPreviews(Viewer &v,const QTemporaryDir &temp){
         bounds.setLeft(bounds.right()+1-size.width());bounds.setHeight(size.height());
         v.setGeometry(bounds);v.reset();hoverButton();
         REQUIRE(v.geometry()==bounds&&panel.geometry().top()>v.y()+v.previewBtn->geometry().bottom());
+        REQUIRE(!panel.geometry().intersects(v.previewHintArea().translated(v.pos())));
+        if(size.width()==280)snapshot(v,english?"narrow-en":"narrow-zh");
         for(auto b:{v.prevBtn,v.nextBtn,v.previewBtn,v.minus,v.closeBtn})
             REQUIRE(!panel.geometry().intersects(b->geometry().translated(v.pos())));
         REQUIRE(!panel.geometry().intersects(v.grip->geometry().translated(v.pos())));
@@ -1112,7 +1119,7 @@ static void checkLanguages(Viewer &v,QApplication &app,QTemporaryDir &temp){
 static void checkStartupUpdates(Viewer &v){
     const QString zh="• 启动时自动检查新版本。\n• 支持稍后提醒或跳过指定版本。\n• 更新后自动恢复设置和桌面贴图。";
     const QString en="• Check for new versions at startup.\n• Remind me later or skip a specific release.\n• Restore settings and pins after updating.";
-    const QString version="1.10.13";
+    const QString version="1.10.14";
     int requests=0;
     QString offered=version;
     bool offline=false;
@@ -1203,7 +1210,7 @@ static void checkAutomaticUpdate(QTemporaryDir &temp){
     config.setValue("ui/language",int(mode));config.sync();
     const QByteArray payload(60000,'A');
     const auto hash=QCryptographicHash::hash(payload,QCryptographicHash::Sha256);
-    const QString version="1.10.13";
+    const QString version="1.10.14";
     const QString zh="• 更新包会在后台下载。\n• 可从托盘查看下载进度。\n• 校验完成后由你选择安装时间。";
     const QString en="• Downloads run in the background.\n• View progress from the tray.\n• Choose when to install after verification.";
     int checks=0,downloads=0,installs=0;
@@ -1291,7 +1298,7 @@ static void checkBackgroundDownload(Viewer &v,QTemporaryDir &temp){
     UpdateDialog::simulateRequest=[&](UpdateDialog &task,const QUrl &url){
         ++requests;
         if(task.state==UpdateDialog::Checking){
-            task.latest={"1.10.13",payload.size(),QCryptographicHash::hash(payload,QCryptographicHash::Sha256),{},{}};
+            task.latest={"1.10.14",payload.size(),QCryptographicHash::hash(payload,QCryptographicHash::Sha256),{},{}};
             task.setState(UpdateDialog::Available);
         }else{
             REQUIRE(url==task.latest.archive()&&task.state==UpdateDialog::Downloading);
@@ -1360,7 +1367,7 @@ static void checkBackgroundDownload(Viewer &v,QTemporaryDir &temp){
 }
 static void checkResume(QTemporaryDir &temp){
     const QByteArray bytes(80000,'x');
-    Release rel{"1.10.13",bytes.size(),QCryptographicHash::hash(bytes,QCryptographicHash::Sha256),{},{}};
+    Release rel{"1.10.14",bytes.size(),QCryptographicHash::hash(bytes,QCryptographicHash::Sha256),{},{}};
     const auto dir=temp.filePath("portable app/updates");
     const auto name="LightView-"+rel.version+"-"+QString::fromLatin1(rel.sha256.toHex())+".part";
     const auto part=dir+"/"+name;
@@ -1684,9 +1691,13 @@ int runTests(QApplication &app,const QStringList &input){
     leave();const QRect corner(12,12,qMin(212,v.width()-172),56);
     const auto pixels=v.grab(corner).toImage();
     v.syncHover(v.rect().center());REQUIRE(v.closeBtn->isVisible()&&v.minus->isVisible()&&!v.openBtn->isVisible());
-    REQUIRE(v.grab(corner).toImage()==pixels);
+    REQUIRE(v.grab(corner).toImage()!=pixels);
+    REQUIRE(v.imageName==QFileInfo(v.filePath).fileName());
+    REQUIRE(captionText(v.imageName,v.imageNameArea().width())==v.imageName);
+    leave();REQUIRE(v.grab(corner).toImage()==pixels);
+    v.syncHover(v.rect().center());
     REQUIRE(v.previewBtn->isVisible()&&!v.previews.isVisible());
-    qInfo()<<"PASS hover leaves the upper left clear";
+    qInfo()<<"PASS upper-left filename appears and disappears with controls";
     snapshot(v,"hover");
     checkEditor(v,temp,app);
     v.activateWindow();v.setFocus();QTest::qWait(80);
@@ -1699,6 +1710,11 @@ int runTests(QApplication &app,const QStringList &input){
     sample.fill(QColor("#f1f3ff"));
     REQUIRE(sample.save(temp.filePath("图1.PNG")));
     REQUIRE(v.load(temp.filePath("图1.PNG")));hover();
+    REQUIRE(v.imageName=="图1.PNG");
+    const QString longName="截图 & Test."+QString(80,'A')+".01.JpEg";
+    const auto shortened=captionText(longName,140);
+    REQUIRE(shortened.startsWith("截")&&shortened.contains(QChar(0x2026))&&shortened.endsWith(".JpEg"));
+    REQUIRE(QFontMetrics(lvFont(13,500)).horizontalAdvance(shortened)<=140-18);
     REQUIRE(!v.prevBtn->isEnabled()&&!v.nextBtn->isEnabled());
     REQUIRE(sample.save(temp.filePath("图10.png")));
     REQUIRE(sample.save(temp.filePath("图2.jpg")));
