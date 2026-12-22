@@ -1,4 +1,4 @@
-LightView 1.10.11 for Windows x64
+LightView 1.10.12 for Windows x64
 
 Getting started
   Extract the entire archive and run LightView.exe. Keep the libraries and plugin folders together.

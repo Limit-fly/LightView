@@ -69,7 +69,7 @@
 - 同一 Windows 用户会话只运行一个看图实例。重复启动会唤醒原窗口，从资源管理器打开的图片会转到该窗口。
 - **首次从 1.10.1 或更早版本升级**，请先保存贴图并从托盘退出旧版，将新版完整解压后运行一次。旧版没有自动安装模块。
 
-[1.10.11 更新说明](docs/RELEASE-v1.10.11.md) · [1.10.10 更新说明](docs/RELEASE-v1.10.10.md) · [1.10.9 更新说明](docs/RELEASE-v1.10.9.md) · [1.10.8 更新说明](docs/RELEASE-v1.10.8.md) · [1.10.7 更新说明](docs/RELEASE-v1.10.7.md) · [1.10.6 更新说明](docs/RELEASE-v1.10.6.md) · [1.10.5 更新说明](docs/RELEASE-v1.10.5.md) · [1.10.4 更新说明](docs/RELEASE-v1.10.4.md) · [1.10.3 更新说明](docs/RELEASE-v1.10.3.md) · [1.10.2 更新说明](docs/RELEASE-v1.10.2.md) · [1.10.1 更新说明](docs/RELEASE-v1.10.1.md) · [1.10.0 更新说明](docs/RELEASE-v1.10.0.md)
+[1.10.12 更新说明](docs/RELEASE-v1.10.12.md) · [1.10.11 更新说明](docs/RELEASE-v1.10.11.md) · [1.10.10 更新说明](docs/RELEASE-v1.10.10.md) · [1.10.9 更新说明](docs/RELEASE-v1.10.9.md) · [1.10.8 更新说明](docs/RELEASE-v1.10.8.md) · [1.10.7 更新说明](docs/RELEASE-v1.10.7.md) · [1.10.6 更新说明](docs/RELEASE-v1.10.6.md) · [1.10.5 更新说明](docs/RELEASE-v1.10.5.md) · [1.10.4 更新说明](docs/RELEASE-v1.10.4.md) · [1.10.3 更新说明](docs/RELEASE-v1.10.3.md) · [1.10.2 更新说明](docs/RELEASE-v1.10.2.md) · [1.10.1 更新说明](docs/RELEASE-v1.10.1.md) · [1.10.0 更新说明](docs/RELEASE-v1.10.0.md)
 
 ## 看图时让出画面
 

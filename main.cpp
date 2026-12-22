@@ -1,4 +1,5 @@
 #include "viewer.h"
+#include <QSessionManager>
 #ifdef LIGHTVIEW_CHECKS
 #include "tests.h"
 #endif
@@ -6,7 +7,15 @@
 int main(int argc,char **argv){
     QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
     QApplication a(argc,argv);
-    a.setApplicationName("LightView");a.setApplicationVersion("1.10.11");
+    a.setApplicationName("LightView");a.setApplicationVersion("1.10.12");
+#ifdef Q_OS_WIN
+    // Qt blocks native input on WM_QUERYENDSESSION. A query without a matching
+    // WM_ENDSESSION can otherwise leave every window unresponsive indefinitely.
+    // We have no shutdown dialog and do not veto Windows ending the session.
+    QObject::connect(&a,&QGuiApplication::commitDataRequest,&a,[](QSessionManager &session){
+        session.allowsInteraction();
+    },Qt::DirectConnection);
+#endif
     a.setWindowIcon(QIcon(":/app.png"));a.setQuitOnLastWindowClosed(false);
     a.setFont(ui::lvFont(14));
     const auto args=a.arguments();

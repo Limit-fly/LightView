@@ -1112,7 +1112,7 @@ static void checkLanguages(Viewer &v,QApplication &app,QTemporaryDir &temp){
 static void checkStartupUpdates(Viewer &v){
     const QString zh="• 启动时自动检查新版本。\n• 支持稍后提醒或跳过指定版本。\n• 更新后自动恢复设置和桌面贴图。";
     const QString en="• Check for new versions at startup.\n• Remind me later or skip a specific release.\n• Restore settings and pins after updating.";
-    const QString version="1.10.12";
+    const QString version="1.10.13";
     int requests=0;
     QString offered=version;
     bool offline=false;
@@ -1203,7 +1203,7 @@ static void checkAutomaticUpdate(QTemporaryDir &temp){
     config.setValue("ui/language",int(mode));config.sync();
     const QByteArray payload(60000,'A');
     const auto hash=QCryptographicHash::hash(payload,QCryptographicHash::Sha256);
-    const QString version="1.10.12";
+    const QString version="1.10.13";
     const QString zh="• 更新包会在后台下载。\n• 可从托盘查看下载进度。\n• 校验完成后由你选择安装时间。";
     const QString en="• Downloads run in the background.\n• View progress from the tray.\n• Choose when to install after verification.";
     int checks=0,downloads=0,installs=0;
@@ -1291,7 +1291,7 @@ static void checkBackgroundDownload(Viewer &v,QTemporaryDir &temp){
     UpdateDialog::simulateRequest=[&](UpdateDialog &task,const QUrl &url){
         ++requests;
         if(task.state==UpdateDialog::Checking){
-            task.latest={"1.10.12",payload.size(),QCryptographicHash::hash(payload,QCryptographicHash::Sha256),{},{}};
+            task.latest={"1.10.13",payload.size(),QCryptographicHash::hash(payload,QCryptographicHash::Sha256),{},{}};
             task.setState(UpdateDialog::Available);
         }else{
             REQUIRE(url==task.latest.archive()&&task.state==UpdateDialog::Downloading);
@@ -1360,7 +1360,7 @@ static void checkBackgroundDownload(Viewer &v,QTemporaryDir &temp){
 }
 static void checkResume(QTemporaryDir &temp){
     const QByteArray bytes(80000,'x');
-    Release rel{"1.10.12",bytes.size(),QCryptographicHash::hash(bytes,QCryptographicHash::Sha256),{},{}};
+    Release rel{"1.10.13",bytes.size(),QCryptographicHash::hash(bytes,QCryptographicHash::Sha256),{},{}};
     const auto dir=temp.filePath("portable app/updates");
     const auto name="LightView-"+rel.version+"-"+QString::fromLatin1(rel.sha256.toHex())+".part";
     const auto part=dir+"/"+name;
@@ -1600,6 +1600,34 @@ static void startFixture(Viewer &viewer,const QStringList &args,bool restarting)
         });
     }else QTimer::singleShot(0,qApp,[]{QCoreApplication::exit(11);});
 }
+// Exercise the Windows platform plugin. QTest's widget-level input would
+// bypass its session-manager gate and pass even with input still blocked.
+static void checkSessionInput(Viewer &v,QApplication &app){
+    const auto window=reinterpret_cast<HWND>(v.winId());
+    v.hide();app.processEvents();
+    REQUIRE(SendMessageW(window,WM_QUERYENDSESSION,0,ENDSESSION_LOGOFF)==TRUE);
+    // Intentionally leave the query pending through both tray and file restore.
+    v.tray.activated(QSystemTrayIcon::Context);
+    REQUIRE(v.menu.isVisible());
+    const auto popup=reinterpret_cast<HWND>(v.menu.winId());
+    SendMessageW(popup,WM_KEYDOWN,VK_ESCAPE,1);
+    SendMessageW(popup,WM_KEYUP,VK_ESCAPE,0xc0000001);
+    app.processEvents();
+    REQUIRE(!v.menu.isVisible());
+    v.restore();app.processEvents();v.hoverTimer.stop();
+    v.syncHover(v.rect().center());
+    const auto point=v.previewBtn->geometry().center()*v.devicePixelRatioF();
+    const auto pos=MAKELPARAM(point.x(),point.y());
+    for(bool checked:{true,false}){
+        SendMessageW(window,WM_LBUTTONDOWN,MK_LBUTTON,pos);
+        SendMessageW(window,WM_LBUTTONUP,0,pos);
+        app.processEvents();
+        REQUIRE(v.previewBtn->isChecked()==checked);
+    }
+    SendMessageW(window,WM_ENDSESSION,FALSE,ENDSESSION_LOGOFF);
+    REQUIRE(!v.leaving&&v.isVisible());
+    qInfo()<<"PASS Windows session query, tray keyboard and viewer mouse input before cancellation";
+}
 int runTests(QApplication &app,const QStringList &input){
     if(input.value(1)=="--unpack-test"){
         QTemporaryDir stage;
@@ -1633,6 +1661,7 @@ int runTests(QApplication &app,const QStringList &input){
     REQUIRE(v.openBtn->isVisible()&&v.closeAction()==AskOnClose);
     REQUIRE(v.load(args.at(1)));app.processEvents();v.hoverTimer.stop();
     REQUIRE(v.picture.size()==QSize(7584,3752));
+    if(native)checkSessionInput(v,app);
     REQUIRE(v.size()==(v.screen()->availableGeometry().size()*(2./3.)).expandedTo({280,156}));
     const auto initialFrame=v.geometry();
     const auto buttons=[&]{return QList<QRect>{v.previewBtn->geometry(),v.prevBtn->geometry(),v.nextBtn->geometry(),

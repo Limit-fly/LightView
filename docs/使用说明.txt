@@ -1,4 +1,4 @@
-轻览 1.10.11  ·  Windows x64
+轻览 1.10.12  ·  Windows x64
 
 直接运行 LightView.exe。移动软件时请复制整个文件夹，保留 DLL 和插件目录。
 可以拖入图片、按 Ctrl + O 选择文件，或在资源管理器中用“打开方式”选择 LightView.exe。
