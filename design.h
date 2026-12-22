@@ -5,7 +5,7 @@
 namespace ui {
 const QColor ink("#25243b"), muted("#68677e"), purple("#6252c6"), lilac("#ebe7ff"), pale("#f4f2fc"), paper("#fbfaff"), danger("#b43049");
 enum Glyph { None, Close, Minus, Photo, Folder, Quit, Hide, Info, Gear, Tick, Pin, Prev, Next,
-    Grip, Pencil, Snip, BoxTool, Oval, PointerTool, TypeTool, BackStep, ForwardStep, Duplicate, Export,
+    Grip, RotateLeft, RotateRight, Pencil, Snip, BoxTool, Oval, PointerTool, TypeTool, BackStep, ForwardStep, Duplicate, Export,
     SelectMark, LineMark, Highlight, NumberMark, Pixelate, PaletteDot, RemoveMark, SaveDisk, LongShot, Download, Thumbnails };
 inline QFont lvFont(int px,int weight=400) {
     QFont f(english?"Segoe UI":"Microsoft YaHei UI");
@@ -26,6 +26,10 @@ inline void lvIcon(QPainter &p,Glyph glyph,QPointF mid,qreal size,QColor c) {
     auto line=[&](qreal a,qreal b,qreal x,qreal y){p.drawLine(QPointF(a,b),QPointF(x,y));};
     auto circle=[&](qreal x,qreal y,qreal r){p.drawEllipse(QPointF(x,y),r,r);};
     switch(glyph) {
+    case RotateLeft:case RotateRight:
+        if(glyph==RotateRight){p.translate(24,0);p.scale(-1,1);}
+        p.drawArc(QRectF(4,4,16,16),135*16,-296*16);
+        line(5.9,2,5.9,7);line(5.9,7,10.9,7);break;
     case Thumbnails:
         p.drawRoundedRect(QRectF(2,3,20,18),3,3);
         line(14,3,14,21);line(14,9,22,9);line(14,15,22,15);

@@ -8,6 +8,7 @@
 #include "capturekey.h"
 #include "startup.h"
 #include "previews.h"
+#include "rotation.h"
 #include "navigation.h"
 
 namespace ui {
@@ -39,6 +40,8 @@ public:
     Button *minus,*closeBtn,*openBtn,*prevBtn,*nextBtn,*previewBtn=nullptr;
     bool previewHint=false;
     Previews previews{this};
+    RotationBar rotation{this};
+    double angle=0;
     QFileSystemWatcher folderWatcher;
     QStringList neighbors;
     QString folder;
@@ -118,6 +121,13 @@ public:
         });
         previewBtn->setCheckable(true);
         previewBtn->installEventFilter(this);
+        rotation.changed=[this](double value,bool live){
+            if(picture.isNull())return;
+            angle=value;zoom=fit();pan={};
+            // Keep the prepared image while dragging. Only resample once on release.
+            if(live)update();else refresh();
+        };
+        rotation.saveCopy=[this]{saveRotation();};
         onLanguageChanged(this,[this]{updatePreviewTitle();});
         previews.loadingOriginal=[this](int i){return loading.contains(i);};
         previews.open=[this](int i){
@@ -239,10 +249,46 @@ public:
         ImageInfo d(this,filePath,picture,format,position,neighbors.size(),zoom);
         constrain(&d,geometry().center()-d.rect().center(),screen());d.exec();
     }
+    static QImage rotatedImage(const QImage &original,double degrees){
+        return degrees==0?original:original.transformed(QTransform().rotate(degrees),Qt::SmoothTransformation);
+    }
+    QString writeRotatedCopy(QString name,const QString &source,const QImage &original,double degrees){
+        if(!name.endsWith(".png",Qt::CaseInsensitive)){
+            name+=".png";
+            if(QFileInfo::exists(name))return uiText("同名 PNG 已存在，请重新指定文件名。","A PNG with this name exists. Choose a new name.");
+        }
+        if(QFileInfo(name)==QFileInfo(source))
+            return uiText("为保留原图，请选择其他文件名。","Use a different filename to keep the original.");
+        QSaveFile file(name);
+        if(!file.open(QIODevice::WriteOnly)||
+           !rotatedImage(original,degrees).save(&file,"PNG")||!file.commit())
+            return uiText("保存失败，请检查可用内存、磁盘空间和写入权限。","Save failed. Check memory, disk space and write permissions.");
+        return {};
+    }
+    void saveRotation(){
+        if(picture.isNull()||inDialog)return;
+        QString error;
+        {
+            QScopedValueRollback<bool> guard(inDialog,true);
+            // A pending navigation may finish while the file dialog is open.
+            const auto original=picture;
+            const auto source=filePath;
+            const auto degrees=angle;
+            const QFileInfo info(source);
+            const QDir dir=prefs.contains("capture/saveDirectory")?QDir(saveDirectory(&prefs)):info.dir();
+            const auto name=info.completeBaseName()+uiText("-旋转.png","-rotated.png");
+            FilePicker picker(this,FilePicker::SavePng,uiText("旋转副本另存为 PNG","Save rotated copy as PNG"),dir.filePath(name));
+            if(picker.exec()!=QDialog::Accepted||picker.selectedFiles().isEmpty())return;
+            error=writeRotatedCopy(picker.selectedFiles().first(),source,original,degrees);
+        }
+        if(!error.isEmpty())sheet(Error,error);
+    }
     void edit(){
         if(picture.isNull()||inDialog)return;
+        const auto image=rotatedImage(picture,angle);
+        if(image.isNull()){sheet(Error,uiText("无法旋转，请检查可用内存。","Cannot rotate. Check available memory."));return;}
         QScopedValueRollback<bool> guard(inDialog,true);
-        Editor d(this,filePath,picture,nullptr,&prefs);
+        Editor d(this,filePath,image,nullptr,&prefs);
         d.move(screen()->availableGeometry().topLeft()+QPoint(4,4));
         const auto opacity=windowOpacity();
         previews.hide();setWindowOpacity(0);
@@ -528,6 +574,7 @@ public:
         if(!file.isEmpty())load(file);
     }
     void useFrame(const QString &path,ImageFrame frame){
+        rotation.reset();angle=0;
         picture=std::move(frame.original);cache=std::move(frame.fitted);
         format=std::move(frame.format);filePath=path;
         currentBytes=frame.bytes;currentModified=frame.modified;
@@ -601,6 +648,7 @@ public:
         syncArrows();
         if(changed)previews.populate(folder,neighbors);
         previews.selectImage(position,picture);
+        update(imageNameArea());
     }
     void startFrameRead(int i,bool speculative){
         if(i<0||i>=neighbors.size()||workers>=2||loading.contains(i))return;
@@ -660,7 +708,7 @@ public:
             }
             // Hand the old original to the reverse direction by implicit sharing.
             if(qAbs(i-position)==1){
-                ImageFrame old{picture,zoom==fit()?cache:QImage(),format,currentBytes,currentModified};
+                ImageFrame old{picture,angle==0&&zoom==fit()?cache:QImage(),format,currentBytes,currentModified};
                 if(old.cacheable())nearby.insert(position,std::move(old));
             }
             useFrame(path,std::move(next));
@@ -680,7 +728,14 @@ public:
     void step(int dir){
         if(position>=0)navigate((wanted>=0?wanted:position)+dir,dir);
     }
-    double fit()const{return qMin(double(width())/picture.width(),double(height())/picture.height());}
+    QSizeF rotatedSize()const{
+        if(angle==0)return picture.size();
+        return QTransform().rotate(angle).mapRect(QRectF(picture.rect())).size();
+    }
+    double fit()const{
+        const auto s=rotatedSize();
+        return qMin(width()/s.width(),height()/s.height());
+    }
     void reset(){if(!picture.isNull()){zoom=fit();pan={};refresh();}}
     void setZoom(double value,QPoint where){
         if(picture.isNull())return;
@@ -689,11 +744,12 @@ public:
         pan=off-(off-pan)*(z/zoom);zoom=z;refresh();
     }
     QRectF imageBounds()const{
-        QSizeF size=QSizeF(picture.size())*zoom;
+        QSizeF size=rotatedSize()*zoom;
         return QRectF(QPointF((width()-size.width())/2,(height()-size.height())/2)+pan,size);
     }
     void clampPan(){
-        double dx=qMax(0.,(picture.width()*zoom-width())/2),dy=qMax(0.,(picture.height()*zoom-height())/2);
+        const auto s=rotatedSize()*zoom;
+        double dx=qMax(0.,(s.width()-width())/2),dy=qMax(0.,(s.height()-height())/2);
         pan={qBound(-dx,pan.x(),dx),qBound(-dy,pan.y(),dy)};
     }
     void refresh(bool liveResize=false){
@@ -734,6 +790,10 @@ public:
         const int end=previewHint&&width()>=390?previewHintArea().x():b.x();
         return {12,b.y()+(b.height()-28)/2,end-20,28};
     }
+    QString imageCounter()const{
+        if(position<0||position>=neighbors.size())return {};
+        return uiText("（%1/%2）"," (%1/%2)").arg(position+1).arg(neighbors.size());
+    }
     void syncPreviews(){
         if(!previewBtn->isChecked()||picture.isNull()||!isVisible()||isMinimized()||windowOpacity()==0){
             previews.hide();return;
@@ -745,7 +805,8 @@ public:
         const bool inside=outside+Previews::panelWidth>right;
         const int inset=inside?qMax(previewBtn->geometry().bottom(),previewHintArea().bottom())+7:0;
         const int left=inside?qMin(x()+width(),right)-64-Previews::panelWidth:outside;
-        previews.setGeometry(left,y()+inset,Previews::panelWidth,height()-inset);
+        const int bottom=inside&&left<=x()+rotation.geometry().right()?height()-rotation.y()+4:0;
+        previews.setGeometry(left,y()+inset,Previews::panelWidth,height()-inset-bottom);
         if(!previews.isVisible())previews.show();
     }
     void syncLayout(){
@@ -762,6 +823,7 @@ public:
         prevBtn->setGeometry(12,top,side,side);
         nextBtn->setGeometry(width()-12-side,top,side,side);
         grip->setGeometry(width()-44,height()-44,36,36);
+        rotation.place(size());
         syncPreviews();
         syncHover(mapFromGlobal(QCursor::pos()));
     }
@@ -814,10 +876,11 @@ public:
     void syncHover(QPoint pos){
         updateEdges(pos);
         bool empty=picture.isNull();
-        const bool hover=resizeEdges||hotEdges||grip->moving||rect().contains(pos);
+        const bool hover=resizeEdges||hotEdges||grip->moving||rotation.slider->isSliderDown()||rect().contains(pos);
         if(frameHover!=hover){frameHover=hover;update();}
         prevBtn->setVisible(!empty&&hover);nextBtn->setVisible(!empty&&hover);
         previewBtn->setVisible(!empty&&hover);
+        rotation.setVisible(!empty&&hover);
         grip->setVisible(!empty&&hover);
         closeBtn->setVisible(empty||hover);minus->setVisible(empty||hover);
     }
@@ -901,9 +964,15 @@ public:
                 p.fillRect(rect(),QColor(32,30,51,74));p.restore();
             }
             p.setRenderHint(QPainter::SmoothPixmapTransform,true);
-            p.drawImage(imageBounds(),cache.isNull()?picture:cache);
+            if(angle==0)p.drawImage(imageBounds(),cache.isNull()?picture:cache);
+            else{
+                p.save();p.translate(imageBounds().center());p.rotate(angle);
+                const auto s=QSizeF(picture.size())*zoom;
+                p.drawImage(QRectF(-s.width()/2,-s.height()/2,s.width(),s.height()),cache.isNull()?picture:cache);
+                p.restore();
+            }
             if(previewBtn->isVisible()){
-                if(!imageName.isEmpty())previewCaption(p,imageName,imageNameArea(),Qt::AlignLeft);
+                if(!imageName.isEmpty())previewCaption(p,imageName,imageNameArea(),Qt::AlignLeft,imageCounter());
                 if(previewHint)previewCaption(p,previewBtn->text(),previewHintArea(),Qt::AlignRight);
             }
             if(hotEdges||(customFrame&&frameHover)){

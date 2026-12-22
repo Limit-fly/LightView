@@ -1,4 +1,4 @@
-LightView 1.10.13 for Windows x64
+LightView 1.10.14 for Windows x64
 
 Getting started
   Extract the entire archive and run LightView.exe. Keep the libraries and plugin folders together.
@@ -40,8 +40,9 @@ Language
 Viewing
   The first image opens at about two thirds of the usable desktop width and height. Each new image
   fits the same window. Its size, position and controls stay fixed, even when switching folders.
-  Hover over the viewer to see the filename and extension in the upper left. Move away to hide
-  the name and controls. Long names are shortened in the middle. Image info shows the full name.
+  Hover to see the filename, position and folder total in the upper left, for example “Sample 1.png (3/20)”. Move away to hide the name and controls.
+  Use the bottom arrows to rotate left or right by 90°. Drag the slider for a live preview, or type an angle to the nearest 0.1° and press Enter. In narrow windows, use the angle field. Enter 0 or switch images to reset. The save icon exports the entire rotated image as a PNG copy with transparency, leaving the original untouched.
+  Long names are shortened in the middle. Image info shows the full name.
   Drop an image into the window or press Ctrl + O. Left and Right browse the current folder.
   LightView prepares the previous and next images in the background for the buttons and arrow keys.
   If you browse quickly or a file exceeds the preload limit, the current image stays visible until

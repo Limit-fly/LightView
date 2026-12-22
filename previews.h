@@ -16,9 +16,9 @@ inline QString captionText(const QString &text,int width){
     }
     return metrics.elidedText(text,Qt::ElideMiddle,available);
 }
-inline void previewCaption(QPainter &p,const QString &text,QRect area,Qt::Alignment align=Qt::AlignHCenter){
+inline void previewCaption(QPainter &p,const QString &text,QRect area,Qt::Alignment align=Qt::AlignHCenter,const QString &suffix={}){
     const QFontMetrics metrics(lvFont(13,500));
-    const auto shown=captionText(text,area.width());
+    const auto shown=captionText(text,area.width()-metrics.horizontalAdvance(suffix))+suffix;
     const int w=qMin(area.width(),metrics.horizontalAdvance(shown)+18);
     const int space=area.width()-w;
     const QRect r(area.left()+(align==Qt::AlignRight?space:align==Qt::AlignLeft?0:space/2),area.top(),w,area.height());
@@ -130,7 +130,7 @@ public:
             warming=true;reveal();
         });
     }
-    int rowHeight()const{return qBound(72,height()/2,96);}
+    int rowHeight()const{return qMin(height(),qBound(72,height()/2,96));}
     int maximum()const{return qMax(0,int(files.size())*rowHeight()-height());}
     QRect imageRect(int i)const{
         auto thumb=cache.object(i);
