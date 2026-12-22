@@ -7,7 +7,7 @@
 int main(int argc,char **argv){
     QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
     QApplication a(argc,argv);
-    a.setApplicationName("LightView");a.setApplicationVersion("1.10.14");
+    a.setApplicationName("LightView");a.setApplicationVersion("1.10.15");
 #ifdef Q_OS_WIN
     // Qt blocks native input on WM_QUERYENDSESSION. A query without a matching
     // WM_ENDSESSION can otherwise leave every window unresponsive indefinitely.

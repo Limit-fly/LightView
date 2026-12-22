@@ -5,7 +5,8 @@
 namespace ui {
 const QColor ink("#25243b"), muted("#68677e"), purple("#6252c6"), lilac("#ebe7ff"), pale("#f4f2fc"), paper("#fbfaff"), danger("#b43049");
 enum Glyph { None, Close, Minus, Photo, Folder, Quit, Hide, Info, Gear, Tick, Pin, Prev, Next,
-    Grip, RotateLeft, RotateRight, Pencil, Snip, BoxTool, Oval, PointerTool, TypeTool, BackStep, ForwardStep, Duplicate, Export,
+    Grip, RotateLeft, RotateRight, FlipHorizontal, FlipVertical, ResetOrientation,
+    Pencil, Snip, BoxTool, Oval, PointerTool, TypeTool, BackStep, ForwardStep, Duplicate, Export,
     SelectMark, LineMark, Highlight, NumberMark, Pixelate, PaletteDot, RemoveMark, SaveDisk, LongShot, Download, Thumbnails };
 inline QFont lvFont(int px,int weight=400) {
     QFont f(english?"Segoe UI":"Microsoft YaHei UI");
@@ -26,6 +27,16 @@ inline void lvIcon(QPainter &p,Glyph glyph,QPointF mid,qreal size,QColor c) {
     auto line=[&](qreal a,qreal b,qreal x,qreal y){p.drawLine(QPointF(a,b),QPointF(x,y));};
     auto circle=[&](qreal x,qreal y,qreal r){p.drawEllipse(QPointF(x,y),r,r);};
     switch(glyph) {
+    case FlipHorizontal:case FlipVertical:{
+        if(glyph==FlipVertical){p.translate(24,0);p.rotate(90);}
+        line(12,2,12,5);line(12,8,12,10);line(12,14,12,16);line(12,19,12,22);
+        p.drawPolygon(QPolygonF{{8,5},{2,19},{8,19}});
+        p.setBrush(c);p.drawPolygon(QPolygonF{{16,5},{22,19},{16,19}});break;
+    }
+    case ResetOrientation:
+        p.drawArc(QRectF(3,3,18,18),140*16,-292*16);
+        line(4.8,1.8,4.8,6.8);line(4.8,6.8,9.8,6.8);
+        p.drawRoundedRect(QRectF(9.5,9.5,5,6),1,1);break;
     case RotateLeft:case RotateRight:
         if(glyph==RotateRight){p.translate(24,0);p.scale(-1,1);}
         p.drawArc(QRectF(4,4,16,16),135*16,-296*16);
@@ -131,10 +142,14 @@ public:
             bool nav=mark==Prev||mark==Next;
             if(nav&&h)bg=isDown()?QColor("#5142b2"):purple;
             if(mark==Thumbnails&&(isChecked()||h))bg=isChecked()&&h?QColor("#5142b2"):purple;
+            if(mark==FlipHorizontal||mark==FlipVertical){
+                if(isChecked())bg=h?QColor("#8066ec"):purple;
+                else if(h)bg=QColor("#49485e");
+            }
             if(!isEnabled()){bg=QColor(154,154,162,158);fg=QColor(100,100,108);}
             if(mark==Close&&h){bg=kind==OnImage?QColor("#bd3655"):QColor("#ffe4e9");fg=kind==OnImage?QColor(Qt::white):danger;}
             box(p,r,height()/2,bg,kind==OnImage?QColor(255,255,255,70):QColor(Qt::transparent));
-            lvIcon(p,mark,r.center(),nav?25:20,fg);return;
+            lvIcon(p,mark,r.center(),nav?25:qMin(20,width()-6),fg);return;
         }
         if(kind==LinkRow){
             box(p,r,17,h?lilac:pale);

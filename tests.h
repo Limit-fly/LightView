@@ -157,31 +157,59 @@ static void checkRotation(Viewer &v,const QTemporaryDir &temp){
     hover();
     REQUIRE(v.imageCounter()==uiText("（1/1）"," (1/1)")&&bar.isVisible()&&bar.slider->isVisible());
     REQUIRE(bar.left->toolTip()==uiText("向左旋转 90°","Rotate left 90°"));
-    REQUIRE(bar.save->toolTip()==uiText("另存旋转副本","Save rotated copy as"));
+    REQUIRE(bar.save->toolTip()==uiText("另存为 PNG 副本","Save a PNG copy"));
+    REQUIRE(bar.horizontal->toolTip()==uiText("水平翻转","Flip horizontally"));
+    REQUIRE(bar.vertical->toolTip()==uiText("垂直翻转","Flip vertically"));
+    REQUIRE(bar.restore->toolTip()==uiText("复位角度和方向","Reset rotation and flips"));
+    auto click=[&](Button *b){hover();QTest::mouseClick(b,Qt::LeftButton);};
+    auto result=[&]{return v.transformedImage(v.picture,bar.imageTransform());};
+    auto angle=[&]{return bar.degrees->value();};
+    const auto originalKey=v.picture.cacheKey();
+    const auto marker=image.pixelColor(2,2);
+    click(bar.horizontal);
+    REQUIRE(bar.horizontal->isChecked()&&result().pixelColor(237,2)==marker);
+    REQUIRE(v.grab().toImage().pixelColor((QPoint(540,85)*v.devicePixelRatioF()))==marker);
+    click(bar.vertical);
+    REQUIRE(result().pixelColor(237,117)==marker);
+    click(bar.horizontal);
+    REQUIRE(!bar.horizontal->isChecked()&&result().pixelColor(2,117)==marker);
+    click(bar.vertical);
+    REQUIRE(bar.imageTransform().isIdentity()&&result().cacheKey()==originalKey);
+    click(bar.horizontal);click(bar.right);
+    REQUIRE(result().pixelColor(117,237)==marker);
+    click(bar.vertical);click(bar.restore);
+    REQUIRE(!bar.horizontal->isChecked()&&!bar.vertical->isChecked()&&bar.imageTransform().isIdentity());
+    REQUIRE(angle()==0&&bar.slider->value()==0&&result().cacheKey()==originalKey);
+    hover(); // Reset refits the canvas and recomputes hover from the system pointer.
     auto field=bar.degrees->findChild<QLineEdit*>();
     REQUIRE(field&&field->isVisible()&&field->width()>=field->fontMetrics().horizontalAdvance("-359.9°")+6);
     QTest::mouseClick(bar.left,Qt::LeftButton);
-    REQUIRE(v.angle==-90&&v.rotatedSize()==QSizeF(120,240)&&v.imageBounds().height()==360);
-    REQUIRE(v.rotatedImage(v.picture,v.angle).pixelColor(2,237)==image.pixelColor(2,2));
+    REQUIRE(angle()==-90&&v.rotatedSize()==QSizeF(120,240)&&v.imageBounds().height()==360);
+    REQUIRE(result().pixelColor(2,237)==marker);
     hover();QTest::mouseClick(bar.right,Qt::LeftButton);
-    REQUIRE(v.angle==0&&v.rotatedSize()==image.size());
+    REQUIRE(angle()==0&&v.rotatedSize()==image.size());
     hover();QTest::mouseClick(bar.right,Qt::LeftButton);
-    REQUIRE(v.angle==90&&v.rotatedImage(v.picture,v.angle).pixelColor(117,2)==image.pixelColor(2,2));
-    REQUIRE(!v.writeRotatedCopy(source,source,v.picture,v.angle).isEmpty());
+    REQUIRE(angle()==90&&result().pixelColor(117,2)==marker);
+    click(bar.horizontal);REQUIRE(result().pixelColor(2,2)==marker);
+    click(bar.vertical);REQUIRE(result().pixelColor(2,237)==marker);
+    REQUIRE(!v.writeTransformedCopy(source,source,v.picture,bar.imageTransform()).isEmpty());
+    click(bar.restore);
     hover();bar.slider->setSliderDown(true);bar.slider->setValue(37);
-    REQUIRE(v.angle==37&&bar.degrees->value()==37);
+    REQUIRE(angle()==37&&bar.slider->value()==37);
     bar.slider->setSliderDown(false);
     hover();bar.degrees->setFocus();bar.degrees->selectAll();
     QTest::keyClicks(bar.degrees,"21.5");QTest::keyClick(bar.degrees,Qt::Key_Return);
-    REQUIRE(v.angle==21.5&&v.zoom==v.fit()&&v.imageBounds().width()<=641&&v.imageBounds().height()<=361);
+    REQUIRE(angle()==21.5&&v.zoom==v.fit()&&v.imageBounds().width()<=641&&v.imageBounds().height()<=361);
     REQUIRE(field->text()=="21.5°"&&field->width()>=field->fontMetrics().horizontalAdvance(field->text())+6);
+    click(bar.horizontal);
+    REQUIRE(angle()==-21.5&&bar.horizontal->isChecked()&&!bar.vertical->isChecked());
     hover();snapshot(v,english?"rotate-en":"rotate-zh");
-    const auto expected=v.rotatedImage(v.picture,v.angle);
+    const auto expected=result();
     REQUIRE(expected.hasAlphaChannel()&&expected.pixelColor(0,0).alpha()==0);
     v.setZoom(v.fit()*2,v.rect().center());hover();
     QTimer::singleShot(120,&v,[&]{
         auto f=dynamic_cast<QFileDialog*>(QApplication::activeModalWidget());
-        REQUIRE(f&&f->windowTitle()==uiText("旋转副本另存为 PNG","Save rotated copy as PNG"));
+        REQUIRE(f&&f->windowTitle()==uiText("另存为 PNG 副本","Save a PNG copy"));
         auto entry=f->findChild<QLineEdit*>("fileNameEdit");REQUIRE(entry);
         entry->setText(copy);REQUIRE(f->selectedFiles()==QStringList{copy});
         f->QDialog::done(QDialog::Accepted);
@@ -190,11 +218,13 @@ static void checkRotation(Viewer &v,const QTemporaryDir &temp){
     REQUIRE(QImage(source).convertToFormat(image.format())==image);
     REQUIRE(QImage(copy).convertToFormat(QImage::Format_ARGB32)==expected.convertToFormat(QImage::Format_ARGB32));
     REQUIRE(QTest::qWaitFor([&]{return v.neighbors.size()==2;},3000));
-    REQUIRE(v.angle==21.5&&v.imageCounter().contains("/2"));
+    REQUIRE(angle()==-21.5&&bar.horizontal->isChecked()&&v.imageCounter().contains("/2"));
     v.syncHover({-1,-1});REQUIRE(!bar.isVisible());
     const int target=1-v.position;
     v.navigate(target,0);awaitImage(v,target);
-    REQUIRE(v.angle==0&&bar.degrees->value()==0&&bar.slider->value()==0&&v.filePath==copy);
+    REQUIRE(bar.imageTransform().isIdentity()&&angle()==0&&bar.slider->value()==0&&v.filePath==copy);
+    REQUIRE(!bar.horizontal->isChecked()&&!bar.vertical->isChecked());
+    qInfo()<<"PASS horizontal and vertical flips, visible axes, combined rotation, one-click reset and exported pixels";
     REQUIRE(v.imageCounter().contains(QString::number(target+1)+"/2"));
     qInfo()<<"PASS folder counter, left/right rotation, slider, typed angle, PNG copy, source and reset";
 }
@@ -274,6 +304,14 @@ static void checkPreviews(Viewer &v,const QTemporaryDir &temp){
         REQUIRE(!panel.geometry().intersects(v.previewHintArea().translated(v.pos())));
         REQUIRE(!panel.geometry().intersects(v.rotation.geometry().translated(v.pos())));
         REQUIRE(!v.rotation.geometry().intersects(v.grip->geometry()));
+        QRect last;
+        auto &bar=v.rotation;
+        const QList<QWidget*> controls{bar.left,bar.degrees,bar.right,bar.horizontal,bar.vertical,bar.restore,bar.save};
+        for(auto control:controls){
+            REQUIRE(control->isVisible()&&bar.rect().contains(control->geometry()));
+            REQUIRE(!last.intersects(control->geometry()));
+            last=control->geometry();
+        }
         REQUIRE(v.rotation.degrees->findChild<QLineEdit*>()->width()>=60);
         if(size.width()==280)snapshot(v,english?"narrow-en":"narrow-zh");
         for(auto b:{v.prevBtn,v.nextBtn,v.previewBtn,v.minus,v.closeBtn})
@@ -1178,7 +1216,7 @@ static void checkLanguages(Viewer &v,QApplication &app,QTemporaryDir &temp){
 static void checkStartupUpdates(Viewer &v){
     const QString zh="• 启动时自动检查新版本。\n• 支持稍后提醒或跳过指定版本。\n• 更新后自动恢复设置和桌面贴图。";
     const QString en="• Check for new versions at startup.\n• Remind me later or skip a specific release.\n• Restore settings and pins after updating.";
-    const QString version="1.10.15";
+    const QString version="1.10.16";
     int requests=0;
     QString offered=version;
     bool offline=false;
@@ -1269,7 +1307,7 @@ static void checkAutomaticUpdate(QTemporaryDir &temp){
     config.setValue("ui/language",int(mode));config.sync();
     const QByteArray payload(60000,'A');
     const auto hash=QCryptographicHash::hash(payload,QCryptographicHash::Sha256);
-    const QString version="1.10.15";
+    const QString version="1.10.16";
     const QString zh="• 更新包会在后台下载。\n• 可从托盘查看下载进度。\n• 校验完成后由你选择安装时间。";
     const QString en="• Downloads run in the background.\n• View progress from the tray.\n• Choose when to install after verification.";
     int checks=0,downloads=0,installs=0;
@@ -1357,7 +1395,7 @@ static void checkBackgroundDownload(Viewer &v,QTemporaryDir &temp){
     UpdateDialog::simulateRequest=[&](UpdateDialog &task,const QUrl &url){
         ++requests;
         if(task.state==UpdateDialog::Checking){
-            task.latest={"1.10.15",payload.size(),QCryptographicHash::hash(payload,QCryptographicHash::Sha256),{},{}};
+            task.latest={"1.10.16",payload.size(),QCryptographicHash::hash(payload,QCryptographicHash::Sha256),{},{}};
             task.setState(UpdateDialog::Available);
         }else{
             REQUIRE(url==task.latest.archive()&&task.state==UpdateDialog::Downloading);
@@ -1426,7 +1464,7 @@ static void checkBackgroundDownload(Viewer &v,QTemporaryDir &temp){
 }
 static void checkResume(QTemporaryDir &temp){
     const QByteArray bytes(80000,'x');
-    Release rel{"1.10.15",bytes.size(),QCryptographicHash::hash(bytes,QCryptographicHash::Sha256),{},{}};
+    Release rel{"1.10.16",bytes.size(),QCryptographicHash::hash(bytes,QCryptographicHash::Sha256),{},{}};
     const auto dir=temp.filePath("portable app/updates");
     const auto name="LightView-"+rel.version+"-"+QString::fromLatin1(rel.sha256.toHex())+".part";
     const auto part=dir+"/"+name;

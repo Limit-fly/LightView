@@ -41,7 +41,6 @@ public:
     bool previewHint=false;
     Previews previews{this};
     RotationBar rotation{this};
-    double angle=0;
     QFileSystemWatcher folderWatcher;
     QStringList neighbors;
     QString folder;
@@ -121,13 +120,17 @@ public:
         });
         previewBtn->setCheckable(true);
         previewBtn->installEventFilter(this);
-        rotation.changed=[this](double value,bool live){
+        rotation.changed=[this](bool live){
             if(picture.isNull())return;
-            angle=value;zoom=fit();pan={};
+            zoom=fit();pan={};
             // Keep the prepared image while dragging. Only resample once on release.
             if(live)update();else refresh();
         };
-        rotation.saveCopy=[this]{saveRotation();};
+        rotation.flipped=[this](Qt::Orientation axis){
+            if(axis==Qt::Horizontal)pan.rx()=-pan.x();else pan.ry()=-pan.y();
+            update();
+        };
+        rotation.saveCopy=[this]{saveTransformedCopy();};
         onLanguageChanged(this,[this]{updatePreviewTitle();});
         previews.loadingOriginal=[this](int i){return loading.contains(i);};
         previews.open=[this](int i){
@@ -249,10 +252,10 @@ public:
         ImageInfo d(this,filePath,picture,format,position,neighbors.size(),zoom);
         constrain(&d,geometry().center()-d.rect().center(),screen());d.exec();
     }
-    static QImage rotatedImage(const QImage &original,double degrees){
-        return degrees==0?original:original.transformed(QTransform().rotate(degrees),Qt::SmoothTransformation);
+    static QImage transformedImage(const QImage &original,const QTransform &transform){
+        return transform.isIdentity()?original:original.transformed(transform,Qt::SmoothTransformation);
     }
-    QString writeRotatedCopy(QString name,const QString &source,const QImage &original,double degrees){
+    QString writeTransformedCopy(QString name,const QString &source,const QImage &original,const QTransform &transform){
         if(!name.endsWith(".png",Qt::CaseInsensitive)){
             name+=".png";
             if(QFileInfo::exists(name))return uiText("同名 PNG 已存在，请重新指定文件名。","A PNG with this name exists. Choose a new name.");
@@ -261,11 +264,11 @@ public:
             return uiText("为保留原图，请选择其他文件名。","Use a different filename to keep the original.");
         QSaveFile file(name);
         if(!file.open(QIODevice::WriteOnly)||
-           !rotatedImage(original,degrees).save(&file,"PNG")||!file.commit())
+           !transformedImage(original,transform).save(&file,"PNG")||!file.commit())
             return uiText("保存失败，请检查可用内存、磁盘空间和写入权限。","Save failed. Check memory, disk space and write permissions.");
         return {};
     }
-    void saveRotation(){
+    void saveTransformedCopy(){
         if(picture.isNull()||inDialog)return;
         QString error;
         {
@@ -273,20 +276,20 @@ public:
             // A pending navigation may finish while the file dialog is open.
             const auto original=picture;
             const auto source=filePath;
-            const auto degrees=angle;
+            const auto transform=rotation.imageTransform();
             const QFileInfo info(source);
             const QDir dir=prefs.contains("capture/saveDirectory")?QDir(saveDirectory(&prefs)):info.dir();
-            const auto name=info.completeBaseName()+uiText("-旋转.png","-rotated.png");
-            FilePicker picker(this,FilePicker::SavePng,uiText("旋转副本另存为 PNG","Save rotated copy as PNG"),dir.filePath(name));
+            const auto name=info.completeBaseName()+uiText("-副本.png","-copy.png");
+            FilePicker picker(this,FilePicker::SavePng,uiText("另存为 PNG 副本","Save a PNG copy"),dir.filePath(name));
             if(picker.exec()!=QDialog::Accepted||picker.selectedFiles().isEmpty())return;
-            error=writeRotatedCopy(picker.selectedFiles().first(),source,original,degrees);
+            error=writeTransformedCopy(picker.selectedFiles().first(),source,original,transform);
         }
         if(!error.isEmpty())sheet(Error,error);
     }
     void edit(){
         if(picture.isNull()||inDialog)return;
-        const auto image=rotatedImage(picture,angle);
-        if(image.isNull()){sheet(Error,uiText("无法旋转，请检查可用内存。","Cannot rotate. Check available memory."));return;}
+        const auto image=transformedImage(picture,rotation.imageTransform());
+        if(image.isNull()){sheet(Error,uiText("无法处理图片，请检查可用内存。","Cannot transform the image. Check available memory."));return;}
         QScopedValueRollback<bool> guard(inDialog,true);
         Editor d(this,filePath,image,nullptr,&prefs);
         d.move(screen()->availableGeometry().topLeft()+QPoint(4,4));
@@ -574,7 +577,7 @@ public:
         if(!file.isEmpty())load(file);
     }
     void useFrame(const QString &path,ImageFrame frame){
-        rotation.reset();angle=0;
+        rotation.reset();
         picture=std::move(frame.original);cache=std::move(frame.fitted);
         format=std::move(frame.format);filePath=path;
         currentBytes=frame.bytes;currentModified=frame.modified;
@@ -708,7 +711,8 @@ public:
             }
             // Hand the old original to the reverse direction by implicit sharing.
             if(qAbs(i-position)==1){
-                ImageFrame old{picture,angle==0&&zoom==fit()?cache:QImage(),format,currentBytes,currentModified};
+                const bool fitted=rotation.degrees->value()==0&&zoom==fit();
+                ImageFrame old{picture,fitted?cache:QImage(),format,currentBytes,currentModified};
                 if(old.cacheable())nearby.insert(position,std::move(old));
             }
             useFrame(path,std::move(next));
@@ -729,8 +733,7 @@ public:
         if(position>=0)navigate((wanted>=0?wanted:position)+dir,dir);
     }
     QSizeF rotatedSize()const{
-        if(angle==0)return picture.size();
-        return QTransform().rotate(angle).mapRect(QRectF(picture.rect())).size();
+        return rotation.imageTransform().mapRect(QRectF(picture.rect())).size();
     }
     double fit()const{
         const auto s=rotatedSize();
@@ -964,9 +967,10 @@ public:
                 p.fillRect(rect(),QColor(32,30,51,74));p.restore();
             }
             p.setRenderHint(QPainter::SmoothPixmapTransform,true);
-            if(angle==0)p.drawImage(imageBounds(),cache.isNull()?picture:cache);
+            const auto transform=rotation.imageTransform();
+            if(transform.isIdentity())p.drawImage(imageBounds(),cache.isNull()?picture:cache);
             else{
-                p.save();p.translate(imageBounds().center());p.rotate(angle);
+                p.save();p.translate(imageBounds().center());p.setTransform(transform,true);
                 const auto s=QSizeF(picture.size())*zoom;
                 p.drawImage(QRectF(-s.width()/2,-s.height()/2,s.width(),s.height()),cache.isNull()?picture:cache);
                 p.restore();
