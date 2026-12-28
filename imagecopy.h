@@ -39,6 +39,29 @@ struct CopyFormat {
     }
 };
 
+inline QString writeImageCopy(const QString &name,const QString &source,QImage image,const CopyFormat &fmt){
+    if(!fmt.accepts(QFileInfo(name).suffix()))
+        return uiText("扩展名和图片格式不一致，请重新选择。","Choose a filename that matches the image format.");
+    if(!source.isEmpty()&&QFileInfo(name)==QFileInfo(source))
+        return uiText("为保留原图，请选择其他文件名。","Use a different filename to keep the original.");
+    if(fmt.whiteBackground()&&image.hasAlphaChannel()){
+        QImage flat(image.size(),QImage::Format_RGB32);
+        if(!flat.isNull()){
+            flat.fill(Qt::white);
+            flat.setColorSpace(image.colorSpace());
+            QPainter painter(&flat);painter.drawImage(0,0,image);
+        }
+        image=std::move(flat);
+    }
+    QSaveFile file(name);
+    QImageWriter writer(&file,fmt.codec);
+    if(fmt.codec=="jpeg")writer.setQuality(95);
+    if(fmt.codec=="webp")writer.setQuality(100);
+    if(image.isNull()||!file.open(QIODevice::WriteOnly)||!writer.write(image)||!file.commit())
+        return uiText("保存失败，请尝试其他格式或检查磁盘空间和写入权限。","Save failed. Try another format or check disk space and write permissions.");
+    return {};
+}
+
 class CopyPicker final : public FilePicker {
     QList<CopyFormat> choices;
     QComboBox *types;
@@ -71,8 +94,9 @@ class CopyPicker final : public FilePicker {
             fallback&&fmt.codec=="png"?uiText("原格式不支持保存，已选用 PNG","Source format is read-only. Using PNG."):QString());
     }
 public:
-    CopyPicker(QWidget *owner,const QDir &dir,const QFileInfo &source,const QString &format)
-        :FilePicker(owner,SaveCopy,uiText("图片另存为","Save image as"),dir.absolutePath()){
+    CopyPicker(QWidget *owner,const QDir &dir,const QFileInfo &source,const QString &format,
+               const QString &stem={},const QString &title={})
+        :FilePicker(owner,SaveCopy,title.isEmpty()?uiText("图片另存为","Save image as"):title,dir.absolutePath()){
         const auto codec=CopyFormat::canonical(format.isEmpty()?source.suffix().toLatin1():format.toLatin1());
         choices=CopyFormat::available(codec);
         types=findChild<QComboBox*>("fileTypeCombo");
@@ -93,7 +117,7 @@ public:
         selectNameFilter(filters.at(selected));
         const auto fmt=outputFormat();
         const auto ext=fmt.accepts(source.suffix())?source.suffix():fmt.extensions.first();
-        selectFile(source.completeBaseName()+uiText("-副本.","-copy.")+ext);
+        selectFile((stem.isEmpty()?source.completeBaseName()+uiText("-副本","-copy"):stem)+"."+ext);
         formatChanged();
         connect(types,&QComboBox::currentIndexChanged,this,[this]{formatChanged();});
     }

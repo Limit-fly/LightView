@@ -258,27 +258,7 @@ public:
     }
     QString writeTransformedCopy(const QString &name,const QString &source,const QImage &original,
                                  const QTransform &transform,const CopyFormat &fmt){
-        if(!fmt.accepts(QFileInfo(name).suffix()))
-            return uiText("扩展名和图片格式不一致，请重新选择。","Choose a filename that matches the image format.");
-        if(QFileInfo(name)==QFileInfo(source))
-            return uiText("为保留原图，请选择其他文件名。","Use a different filename to keep the original.");
-        auto image=transformedImage(original,transform);
-        if(fmt.whiteBackground()&&image.hasAlphaChannel()){
-            QImage flat(image.size(),QImage::Format_RGB32);
-            if(!flat.isNull()){
-                flat.fill(Qt::white);
-                flat.setColorSpace(image.colorSpace());
-                QPainter painter(&flat);painter.drawImage(0,0,image);
-            }
-            image=std::move(flat);
-        }
-        QSaveFile file(name);
-        QImageWriter writer(&file,fmt.codec);
-        if(fmt.codec=="jpeg")writer.setQuality(95);
-        if(fmt.codec=="webp")writer.setQuality(100);
-        if(image.isNull()||!file.open(QIODevice::WriteOnly)||!writer.write(image)||!file.commit())
-            return uiText("保存失败，请尝试其他格式或检查磁盘空间和写入权限。","Save failed. Try another format or check disk space and write permissions.");
-        return {};
+        return writeImageCopy(name,source,transformedImage(original,transform),fmt);
     }
     void saveTransformedCopy(){
         if(picture.isNull()||inDialog)return;
@@ -302,7 +282,7 @@ public:
         const auto image=transformedImage(picture,rotation.imageTransform());
         if(image.isNull()){sheet(Error,uiText("无法处理图片，请检查可用内存。","Cannot transform the image. Check available memory."));return;}
         QScopedValueRollback<bool> guard(inDialog,true);
-        Editor d(this,filePath,image,nullptr,&prefs);
+        Editor d(this,filePath,image,nullptr,&prefs,format);
         d.move(screen()->availableGeometry().topLeft()+QPoint(4,4));
         const auto opacity=windowOpacity();
         previews.hide();setWindowOpacity(0);

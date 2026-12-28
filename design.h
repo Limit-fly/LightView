@@ -268,7 +268,7 @@ public:
 class FilePicker : public QFileDialog {
     Button *closeButton=nullptr;
 public:
-    enum Purpose { DefaultFolder, OpenImage, SavePng, SaveCopy };
+    enum Purpose { DefaultFolder, OpenImage, SaveCopy };
     FilePicker(QWidget *owner,Purpose purpose,const QString &title,const QString &path,QString filters={})
         :QFileDialog(owner,title,path,filters){
         setOption(QFileDialog::DontUseNativeDialog);
@@ -279,12 +279,8 @@ public:
             setFileMode(QFileDialog::Directory);
             setOption(QFileDialog::ShowDirsOnly);
             setDirectory(path);
-        }else if(purpose==SavePng||purpose==SaveCopy){
+        }else if(purpose==SaveCopy){
             setAcceptMode(QFileDialog::AcceptSave);
-            if(purpose==SavePng){
-                setDefaultSuffix("png");
-                setNameFilter(uiText("PNG 图片 (*.png)","PNG image (*.png)"));
-            }
         }else{
             setFileMode(QFileDialog::ExistingFile);
             setOption(QFileDialog::HideNameFilterDetails);

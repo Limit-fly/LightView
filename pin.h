@@ -1,11 +1,12 @@
 #pragma once
 #include "marks.h"
+#include "imagecopy.h"
 #include <cmath>
 
 namespace ui {
 
-inline QString screenshotName(){
-    return uiText("轻览截图-","LightView-")+QDateTime::currentDateTime().toString("yyyyMMdd-HHmmss-zzz")+".png";
+inline QString screenshotStem(){
+    return uiText("轻览截图-","LightView-")+QDateTime::currentDateTime().toString("yyyyMMdd-HHmmss-zzz");
 }
 
 // Keep the editable crop and its marks, never a reference to the whole desktop.
@@ -14,7 +15,7 @@ public:
     QImage image,source;
     QVector<Mark> marks;
     QPointer<QSettings> prefs;
-    QString savedPath;
+    QString savedPath,originalPath,originalFormat;
     TrayMenu menu{4};
     DesktopPin(QImage pixels, QRect location, QScreen *monitor, QSettings *config=nullptr)
         : QWidget(nullptr, Qt::Tool | Qt::FramelessWindowHint |
@@ -31,6 +32,10 @@ public:
         menu.add(Export,Caption("另存为","Save as"),61,[this]{save(true);});
         menu.add(Pencil,Caption("再次编辑","Edit again"),103,[this]{edit();});
         menu.add(RemoveMark,Caption("销毁","Dismiss pin"),159,[this]{close();});
+    }
+    QString saveFormat()const{
+        if(!savedPath.isEmpty())return QFileInfo(savedPath).suffix();
+        return originalPath.isEmpty()?QStringLiteral("png"):originalFormat;
     }
     void edit();
     void applyCrop(QRect crop,QImage pixels){
@@ -69,37 +74,17 @@ private:
         QTimer::singleShot(1900,label,&QObject::deleteLater);
     }
     void save(bool as){
-        auto name=savedPath;
-        const QDir folder(saveDirectory(prefs));
-        if(as){
-            const auto proposed=folder.filePath(screenshotName());
-            FilePicker d(this,FilePicker::SavePng,uiText("贴图另存为 PNG","Save pin as PNG"),proposed);
-            if(d.exec()!=QDialog::Accepted||d.selectedFiles().isEmpty())return;
-            name=d.selectedFiles().first();
-            if(!name.endsWith(".png",Qt::CaseInsensitive)){
-                name+=".png";
-                if(QFileInfo::exists(name)){saveError(uiText("同名 PNG 已存在，请重新指定文件名。","A PNG with this name exists. Choose a new name."));return;}
-            }
-        }else if(name.isEmpty()){
-            if(!folder.exists()&&(!prefs||!prefs->contains("capture/saveDirectory")))QDir().mkpath(folder.absolutePath());
-            // Publish only a complete file. A new pin must never replace another pin's PNG.
-            QTemporaryFile tmp(folder.filePath(".lightview-XXXXXX"));
-            if(tmp.open()&&image.save(&tmp,"PNG")&&tmp.flush()){
-                tmp.close();
-                const auto first=screenshotName();
-                for(int n=0;n<100;++n){
-                    name=folder.filePath(n?first.chopped(4)+"-"+QString::number(n)+".png":first);
-                    if(QFileInfo::exists(name))continue;
-                    if(tmp.rename(name)){tmp.setAutoRemove(false);saved(name);return;}
-                    if(!QFileInfo::exists(name))break;
-                }
-            }
-            saveError(uiText("无法写入默认保存位置，请在设置中更换目录或使用“另存为”。","Cannot write to the default folder. Change it in Settings or use Save as."));return;
-        }
-        QSaveFile file(name);
-        if(!file.open(QIODevice::WriteOnly)||!image.save(&file,"PNG")||!file.commit()){
-            saveError(uiText("无法保存，请检查磁盘空间和写入权限，或使用“另存为”。","Check disk space and permissions or use Save as."));return;
-        }
+        const bool reuse=!as&&!savedPath.isEmpty();
+        const QFileInfo previous(savedPath.isEmpty()?originalPath:savedPath);
+        const auto folder=reuse?previous.dir():QDir(saveDirectory(prefs));
+        if(!folder.exists()&&(!prefs||!prefs->contains("capture/saveDirectory")))
+            QDir().mkpath(folder.absolutePath());
+        const auto title=as?uiText("贴图另存为","Save pin as"):uiText("保存贴图","Save pin");
+        CopyPicker picker(this,folder,previous,saveFormat(),reuse?previous.completeBaseName():screenshotStem(),title);
+        if(picker.exec()!=QDialog::Accepted||picker.selectedFiles().isEmpty())return;
+        const auto name=picker.selectedFiles().first();
+        const auto error=writeImageCopy(name,originalPath,image,picker.outputFormat());
+        if(!error.isEmpty()){saveError(error);return;}
         saved(name);
     }
     void contextMenuEvent(QContextMenuEvent *e) override {

@@ -30,7 +30,7 @@ LightView reuses the open image and prepares the first screen of thumbnails in t
 
 1. Extract the entire `LightView-win64.zip` archive. Keep the DLLs, plugins and licenses together. Run `LightView.exe`.
 2. Drag in an image or press **Ctrl + O**. Use the arrow keys to browse the folder and scroll to zoom around the pointer.
-3. Press **Ctrl + Shift + A** to select a screen area. Double-click inside to copy it, press **Ctrl + S** to save a PNG, or **Ctrl + P** to pin it.
+3. Press **Ctrl + Shift + A** to select a screen area. Double-click inside to copy it, press **Ctrl + S** to choose a format and save, or **Ctrl + P** to pin it.
 
 Before a manual upgrade, save any pins you need and quit the running version from the system tray. Launching another copy activates the existing window.
 
@@ -62,7 +62,7 @@ Starting with 1.10.5, the download window shows bytes transferred, total size, p
 - Only one viewer runs per Windows user session. Opening LightView again brings the existing window forward. Files opened in Explorer go to that window.
 - **Upgrading from 1.10.1 or earlier** requires one manual installation. Save your pins, quit from the tray, extract the entire ZIP and start 1.10.2. Older builds do not include the installer.
 
-[1.10.16 release notes](docs/RELEASE-v1.10.16.md) · [1.10.15 release notes](docs/RELEASE-v1.10.15.md) · [1.10.14 release notes](docs/RELEASE-v1.10.14.md) · [1.10.13 release notes](docs/RELEASE-v1.10.13.md) · [1.10.12 release notes](docs/RELEASE-v1.10.12.md) · [1.10.11 release notes](docs/RELEASE-v1.10.11.md) · [1.10.10 release notes](docs/RELEASE-v1.10.10.md) · [1.10.9 release notes](docs/RELEASE-v1.10.9.md) · [1.10.8 release notes](docs/RELEASE-v1.10.8.md) · [1.10.7 release notes](docs/RELEASE-v1.10.7.md) · [1.10.6 release notes](docs/RELEASE-v1.10.6.md) · [1.10.5 release notes](docs/RELEASE-v1.10.5.md) · [1.10.4 release notes](docs/RELEASE-v1.10.4.md) · [1.10.3 release notes](docs/RELEASE-v1.10.3.md) · [1.10.2 release notes](docs/RELEASE-v1.10.2.md) · [1.10.1 release notes](docs/RELEASE-v1.10.1.md#lightview-1101--english) · [1.10.0 release notes](docs/RELEASE-v1.10.0.md#lightview-1100--english)
+[1.10.17 release notes](docs/RELEASE-v1.10.17.md) · [1.10.16 release notes](docs/RELEASE-v1.10.16.md) · [1.10.15 release notes](docs/RELEASE-v1.10.15.md) · [1.10.14 release notes](docs/RELEASE-v1.10.14.md) · [1.10.13 release notes](docs/RELEASE-v1.10.13.md) · [1.10.12 release notes](docs/RELEASE-v1.10.12.md) · [1.10.11 release notes](docs/RELEASE-v1.10.11.md) · [1.10.10 release notes](docs/RELEASE-v1.10.10.md) · [1.10.9 release notes](docs/RELEASE-v1.10.9.md) · [1.10.8 release notes](docs/RELEASE-v1.10.8.md) · [1.10.7 release notes](docs/RELEASE-v1.10.7.md) · [1.10.6 release notes](docs/RELEASE-v1.10.6.md) · [1.10.5 release notes](docs/RELEASE-v1.10.5.md) · [1.10.4 release notes](docs/RELEASE-v1.10.4.md) · [1.10.3 release notes](docs/RELEASE-v1.10.3.md) · [1.10.2 release notes](docs/RELEASE-v1.10.2.md) · [1.10.1 release notes](docs/RELEASE-v1.10.1.md#lightview-1101--english) · [1.10.0 release notes](docs/RELEASE-v1.10.0.md#lightview-1100--english)
 
 ## Viewing and language
 
@@ -99,12 +99,13 @@ If the views no longer match, scroll back to the previous content and continue s
 | Edit a local image | Right-click and choose Edit or press **Ctrl + E**. |
 | Annotate | Draw rectangles, ellipses, arrows and lines. Add pen strokes, highlights, text, numbers or pixelation. |
 | Draw a circle or square | Hold **Shift** while drawing an ellipse or rectangle. |
+| Save captures, scrolling captures or edits | Press **Ctrl + S** to choose PNG, JPG, BMP, WebP or TIFF. Captures default to PNG. Edits keep the source format when available. |
 | Copy without closing the editor | Press **Ctrl + C**. To copy and finish a capture, double-click the selection or press **Enter**. |
 | Pin to the desktop | Press **Ctrl + P**. Drag to move, scroll to zoom and double-click to close. |
 | Edit a pin | Right-click and choose Edit again. Move or delete marks and click the checkmark to apply. |
 | Save a pin | Right-click and choose Save or Save as. The file retains the original resolution at any display zoom. |
 
-**Quitting closes all pins.** The first save creates a timestamped PNG. Saving again updates the same file. Exporting flattens annotations. Dismissing a pin leaves saved files intact.
+**Quitting closes all pins.** Both Save and Save as let you choose the format. Save recalls the last path and format. Save as suggests a new timestamped filename. Exporting flattens annotations. Dismissing a pin leaves saved files intact.
 
 ## Settings and limits
 

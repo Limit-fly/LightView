@@ -52,7 +52,7 @@ try {
 }
 ```
 
-测试使用临时 INI 文件模拟文件关联。滚动截图使用测试程序绘制的页面，核对固定页眉、页脚、回滚、跳页、拼接后的像素和 PNG 输出。它不读取用户的实际桌面，也无法覆盖所有应用的滚动行为。
+测试使用临时 INI 文件模拟文件关联。滚动截图使用测试程序绘制的页面，核对固定页眉、页脚、回滚、跳页、拼接后的像素和 BMP 输出。它不读取用户的实际桌面，也无法覆盖所有应用的滚动行为。
 
 设置主窗口和子窗口使用 `SettingsDrag` 处理左键拖动。测试覆盖左键拖动、单击按钮、右键不移动窗口、输入框和文件夹列表保留选择操作，并检查松开后的鼠标捕获及父窗口位置。默认保存位置、打开图片和另存为均使用 Qt 文件对话框，以便统一显示语言。
 
@@ -81,6 +81,7 @@ try {
 | [imageinfo.h](../imageinfo.h) | 图片详情和等比缩放手柄 |
 | [editor.h](../editor.h) | 选区、悬浮工具条、编辑历史、复制和导出 |
 | [marks.h](../marks.h) | 标注数据、绘制与命中检测 |
+| [imagecopy.h](../imagecopy.h) | 旋转、翻转、截图、编辑和贴图共用的格式选择、扩展名同步与原子写入 |
 | [pin.h](../pin.h) | 置顶贴图、再次编辑、缩放及文件保存 |
 | [scrollshot.h](../scrollshot.h) | 滚动区域采集、行特征匹配、拼接和预览 |
 | [capturekey.h](../capturekey.h) | 全局快捷键、按键冲突处理和设置 |
@@ -107,7 +108,7 @@ try {
 
 ```powershell
 ./tests/upgrade.ps1 -Portable ./portable -Checks ./checks/staging/ViewerChecks.exe
-./checks/staging/ViewerChecks.exe --unpack-test ./LightView-win64.zip 1.10.16
+./checks/staging/ViewerChecks.exe --unpack-test ./LightView-win64.zip 1.10.17
 ```
 
 ## 发布更新

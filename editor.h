@@ -489,7 +489,7 @@ public:
 
 class Editor:public QDialog {
 public:
-    const QString path;
+    const QString path,sourceFormat;
     DesktopPin *editingPin;
     QSettings *prefs;
     EditCanvas *canvas;
@@ -506,8 +506,8 @@ public:
     bool error=false,parked=false;
     QRect lastArea;
     Button *hovered=nullptr;
-    Editor(QWidget *parent,QString file,const QImage &img,QScreen *monitor=nullptr,QSettings *config=nullptr):
-        QDialog(parent,Qt::Dialog|Qt::FramelessWindowHint|Qt::NoDropShadowWindowHint),path(file),
+    Editor(QWidget *parent,QString file,const QImage &img,QScreen *monitor=nullptr,QSettings *config=nullptr,QString format={}):
+        QDialog(parent,Qt::Dialog|Qt::FramelessWindowHint|Qt::NoDropShadowWindowHint),path(file),sourceFormat(format),
         editingPin(dynamic_cast<DesktopPin*>(parent)),prefs(config){
         setWindowTitle(uiText("编辑图片","Edit image"));setAttribute(Qt::WA_TranslucentBackground);
         canvas=new EditCanvas(this,img);
@@ -578,7 +578,7 @@ public:
         divide();
         pinBtn=action(Pin,editingPin?uiText("更新贴图","Update pin"):uiText("钉在桌面","Pin to desktop"),editingPin?uiText("更新贴图   Ctrl + P","Update pin   Ctrl + P"):uiText("钉在桌面   Ctrl + P","Pin to desktop   Ctrl + P"),[this]{pinSelection();});
         action(Duplicate,uiText("复制","Copy"),uiText("复制并继续编辑   Ctrl + C","Copy and keep editing   Ctrl + C"),[this]{dismissPanel();copy();});
-        action(Export,uiText("另存为","Save as"),uiText("另存为 PNG   Ctrl + S","Save as PNG   Ctrl + S"),[this]{dismissPanel();save();});
+        action(Export,uiText("另存为","Save as"),uiText("另存为   Ctrl + S","Save as   Ctrl + S"),[this]{dismissPanel();save();});
         action(Close,uiText("退出","Quit"),uiText("退出编辑   Esc","Close editor   Esc"),[this]{dismissPanel();reject();});
         finish=action(Tick,editingPin?uiText("应用修改","Apply changes"):uiText("完成","Done"),editingPin?uiText("应用到原贴图   Enter","Apply to pin   Enter"):uiText("复制并完成   Enter","Copy and finish   Enter"),[this]{complete();});
         bar->setFixedSize(cur+16,60);
@@ -757,6 +757,7 @@ public:
         else{
             const QRect r=imageRect();
             pin=new DesktopPin(std::move(out),QRect(mapToGlobal(r.topLeft()),r.size()),screen(),prefs);
+            pin->originalPath=path;pin->originalFormat=sourceFormat;
         }
         pin->source=std::move(source);pin->marks=std::move(visible);
         accept();
@@ -796,33 +797,24 @@ public:
         QApplication::clipboard()->setImage(out);
         tell(QString(uiText("已复制到剪贴板   ·   %1 × %2 像素","Copied   ·   %1 × %2 pixels")).arg(out.width()).arg(out.height()));return true;
     }
-    bool saveTo(QString name){
-        if(!name.endsWith(".png",Qt::CaseInsensitive))name+=".png";
-        if(!path.isEmpty()&&QFileInfo(path)==QFileInfo(name)){
-            tell(uiText("为保留原图，请选择其他文件名。","Use a different name to keep the original."),true);return false;
-        }
-        QSaveFile file(name);
-        if(!file.open(QIODevice::WriteOnly)){tell(uiText("无法写入，请选择其他位置。","Cannot write here. Choose another location."),true);return false;}
-        const auto out=canvas->result();
-        if(out.isNull()||!out.save(&file,"PNG")||!file.commit()){tell(uiText("保存失败，请检查空间和写入权限。","Save failed. Check disk space and permissions."),true);return false;}
+    bool saveTo(const QString &name,const CopyFormat &fmt){
+        const auto message=writeImageCopy(name,path,canvas->result(),fmt);
+        if(!message.isEmpty()){tell(message,true);return false;}
         canvas->saved=canvas->used;
         tell(uiText("已保存   ·   ","Saved   ·   ")+QFileInfo(name).fileName());
         return true;
     }
     bool save(){
         if(canvas->picking||canvas->adjusting||canvas->tracking)return false;
-        QFileInfo f(path);
+        const QFileInfo f(editingPin&&!editingPin->savedPath.isEmpty()?editingPin->savedPath:path);
         const auto folder=(canvas->desktop||editingPin||(prefs&&prefs->contains("capture/saveDirectory")))?
             QDir(saveDirectory(prefs)):f.dir();
-        const auto proposed=folder.filePath(canvas->desktop||editingPin?screenshotName():
-            f.completeBaseName()+(canvas->area!=canvas->original.rect()?uiText("-截图.png","-crop.png"):uiText("-编辑.png","-edit.png")));
-        FilePicker d(this,FilePicker::SavePng,uiText("另存为 PNG","Save as PNG"),proposed);
-        if(d.exec()!=QDialog::Accepted||d.selectedFiles().isEmpty())return false;
-        auto name=d.selectedFiles().first();
-        if(!name.endsWith(".png",Qt::CaseInsensitive)&&QFileInfo::exists(name+".png")){
-            tell(uiText("同名 PNG 已存在，请重新指定文件名。","A PNG with this name exists. Choose a new name."),true);return false;
-        }
-        return saveTo(name);
+        const auto stem=canvas->desktop||editingPin?screenshotStem():
+            f.completeBaseName()+(canvas->area!=canvas->original.rect()?uiText("-截图","-crop"):uiText("-编辑","-edit"));
+        const auto format=editingPin?editingPin->saveFormat():canvas->desktop?QStringLiteral("png"):sourceFormat;
+        CopyPicker picker(this,folder,f,format,stem);
+        if(picker.exec()!=QDialog::Accepted||picker.selectedFiles().isEmpty())return false;
+        return saveTo(picker.selectedFiles().first(),picker.outputFormat());
     }
     void reject()override{
         if(canvas->adjusting){canvas->endReshape(false);return;}
@@ -840,7 +832,7 @@ public:
     }
 };
 inline void DesktopPin::edit(){
-    Editor d(this,{},source,nullptr,prefs);
+    Editor d(this,originalPath,source,nullptr,prefs,originalFormat);
     d.move(screen()->availableGeometry().topLeft()+QPoint(4,4));
     const auto opacity=windowOpacity();
     setWindowOpacity(0);
