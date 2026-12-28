@@ -268,7 +268,7 @@ public:
 class FilePicker : public QFileDialog {
     Button *closeButton=nullptr;
 public:
-    enum Purpose { DefaultFolder, OpenImage, SavePng };
+    enum Purpose { DefaultFolder, OpenImage, SavePng, SaveCopy };
     FilePicker(QWidget *owner,Purpose purpose,const QString &title,const QString &path,QString filters={})
         :QFileDialog(owner,title,path,filters){
         setOption(QFileDialog::DontUseNativeDialog);
@@ -279,10 +279,12 @@ public:
             setFileMode(QFileDialog::Directory);
             setOption(QFileDialog::ShowDirsOnly);
             setDirectory(path);
-        }else if(purpose==SavePng){
+        }else if(purpose==SavePng||purpose==SaveCopy){
             setAcceptMode(QFileDialog::AcceptSave);
-            setDefaultSuffix("png");
-            setNameFilter(uiText("PNG 图片 (*.png)","PNG image (*.png)"));
+            if(purpose==SavePng){
+                setDefaultSuffix("png");
+                setNameFilter(uiText("PNG 图片 (*.png)","PNG image (*.png)"));
+            }
         }else{
             setFileMode(QFileDialog::ExistingFile);
             setOption(QFileDialog::HideNameFilterDetails);
@@ -291,9 +293,9 @@ public:
         setWindowTitle(title);
         setLabelText(QFileDialog::LookIn,uiText("位置","Look in"));
         setLabelText(QFileDialog::FileName,directory?uiText("文件夹","Folder"):uiText("文件名","File name"));
-        setLabelText(QFileDialog::FileType,uiText("类型","Type"));
+        setLabelText(QFileDialog::FileType,purpose==SaveCopy?uiText("图片格式","Image format"):uiText("类型","Type"));
         setLabelText(QFileDialog::Accept,directory?uiText("选择文件夹","Select folder"):
-                     purpose==SavePng?uiText("保存","Save"):uiText("打开","Open"));
+                     acceptMode()==QFileDialog::AcceptSave?uiText("保存","Save"):uiText("打开","Open"));
         setLabelText(QFileDialog::Reject,uiText("取消","Cancel"));
         setSidebarUrls({QUrl("file:"),QUrl::fromLocalFile(QStandardPaths::writableLocation(QStandardPaths::DesktopLocation)),
                         QUrl::fromLocalFile(QStandardPaths::writableLocation(QStandardPaths::PicturesLocation)),

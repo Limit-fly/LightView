@@ -43,7 +43,7 @@ public:
         restore=button(this,ResetOrientation,Caption("复位角度和方向","Reset rotation and flips"),OnImage,{},[this]{
             reset();changed(false);
         });
-        save=button(this,SaveDisk,Caption("另存为 PNG 副本","Save a PNG copy"),OnImage,{},[this]{saveCopy();});
+        save=button(this,SaveDisk,Caption("图片另存为","Save image as"),OnImage,{},[this]{saveCopy();});
         degrees=new AngleInput(this);
         degrees->setButtonSymbols(QAbstractSpinBox::NoButtons);
         degrees->setDecimals(1);degrees->setRange(-360,360);degrees->setSuffix("°");

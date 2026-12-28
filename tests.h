@@ -143,6 +143,35 @@ static void checkNeighbors(Viewer &v,const QTemporaryDir &temp){
     v.show();v.hoverTimer.stop();v.activateWindow();v.setFocus();QTest::qWait(90);
     qInfo()<<"PASS adjacent originals and fitted frames, instant button/key hits, replacement, bursts, damaged files and stale results";
 }
+static void checkCopyFormats(Viewer &v,const QTemporaryDir &temp,const QImage &expected){
+    const QDir folder(temp.filePath("navigation/copies"));
+    REQUIRE(QDir().mkpath(folder.path()));
+    const auto formats=CopyFormat::available("png");
+    REQUIRE(formats.size()>=5);
+    for(const auto &fmt:formats){
+        const QString ext=fmt.extensions.first();
+        const QString path=folder.filePath("导出."+ext);
+        REQUIRE(v.writeTransformedCopy(path,v.filePath,v.picture,v.rotation.imageTransform(),fmt).isEmpty());
+        QImageReader reader(path);
+        reader.setDecideFormatFromContent(true);
+        REQUIRE(CopyFormat::canonical(reader.format())==fmt.codec);
+        const auto saved=reader.read();
+        REQUIRE(!saved.isNull()&&saved.size()==expected.size());
+        const auto corner=saved.pixelColor(0,0);
+        if(fmt.whiteBackground())REQUIRE(corner.alpha()==255&&corner.red()>245&&corner.green()>245&&corner.blue()>245);
+        else REQUIRE(corner.alpha()==0);
+        CopyPicker picker(&v,folder,QFileInfo(path),QString::fromLatin1(reader.format()).toUpper());
+        REQUIRE(picker.outputFormat().codec==fmt.codec);
+        REQUIRE(picker.selectedFiles().first().endsWith(uiText("-副本.","-copy.")+ext));
+    }
+    CopyPicker fallback(&v,folder,QFileInfo(folder.filePath("原图.svg")),"SVG");
+    REQUIRE(fallback.outputFormat().codec=="png"&&fallback.selectedFiles().first().endsWith(".png"));
+    CopyPicker jpeg(&v,folder,QFileInfo(folder.filePath("样图.1.JPEG")),"JPEG");
+    REQUIRE(jpeg.outputFormat().codec=="jpeg"&&jpeg.selectedFiles().first().endsWith(".JPEG"));
+    REQUIRE(!v.writeTransformedCopy(folder.filePath("wrong.jpg"),v.filePath,v.picture,{},formats.first()).isEmpty());
+    REQUIRE(!QFileInfo::exists(folder.filePath("wrong.jpg")));
+    qInfo()<<"PASS copy formats, encoder signatures, original format, SVG fallback, alpha and white backgrounds";
+}
 static void checkRotation(Viewer &v,const QTemporaryDir &temp){
     const auto dir=temp.filePath("navigation/rotate");
     REQUIRE(QDir().mkpath(dir));
@@ -157,7 +186,7 @@ static void checkRotation(Viewer &v,const QTemporaryDir &temp){
     hover();
     REQUIRE(v.imageCounter()==uiText("（1/1）"," (1/1)")&&bar.isVisible()&&bar.slider->isVisible());
     REQUIRE(bar.left->toolTip()==uiText("向左旋转 90°","Rotate left 90°"));
-    REQUIRE(bar.save->toolTip()==uiText("另存为 PNG 副本","Save a PNG copy"));
+    REQUIRE(bar.save->toolTip()==uiText("图片另存为","Save image as"));
     REQUIRE(bar.horizontal->toolTip()==uiText("水平翻转","Flip horizontally"));
     REQUIRE(bar.vertical->toolTip()==uiText("垂直翻转","Flip vertically"));
     REQUIRE(bar.restore->toolTip()==uiText("复位角度和方向","Reset rotation and flips"));
@@ -192,7 +221,7 @@ static void checkRotation(Viewer &v,const QTemporaryDir &temp){
     REQUIRE(angle()==90&&result().pixelColor(117,2)==marker);
     click(bar.horizontal);REQUIRE(result().pixelColor(2,2)==marker);
     click(bar.vertical);REQUIRE(result().pixelColor(2,237)==marker);
-    REQUIRE(!v.writeTransformedCopy(source,source,v.picture,bar.imageTransform()).isEmpty());
+    REQUIRE(!v.writeTransformedCopy(source,source,v.picture,bar.imageTransform(),CopyFormat::available("png").first()).isEmpty());
     click(bar.restore);
     hover();bar.slider->setSliderDown(true);bar.slider->setValue(37);
     REQUIRE(angle()==37&&bar.slider->value()==37);
@@ -206,13 +235,28 @@ static void checkRotation(Viewer &v,const QTemporaryDir &temp){
     hover();snapshot(v,english?"rotate-en":"rotate-zh");
     const auto expected=result();
     REQUIRE(expected.hasAlphaChannel()&&expected.pixelColor(0,0).alpha()==0);
+    checkCopyFormats(v,temp,expected);
     v.setZoom(v.fit()*2,v.rect().center());hover();
     QTimer::singleShot(120,&v,[&]{
-        auto f=dynamic_cast<QFileDialog*>(QApplication::activeModalWidget());
-        REQUIRE(f&&f->windowTitle()==uiText("另存为 PNG 副本","Save a PNG copy"));
+        auto f=dynamic_cast<CopyPicker*>(QApplication::activeModalWidget());
+        REQUIRE(f&&f->windowTitle()==uiText("图片另存为","Save image as"));
         auto entry=f->findChild<QLineEdit*>("fileNameEdit");REQUIRE(entry);
-        entry->setText(copy);REQUIRE(f->selectedFiles()==QStringList{copy});
-        f->QDialog::done(QDialog::Accepted);
+        auto types=f->findChild<QComboBox*>("fileTypeCombo");
+        REQUIRE(types&&types->count()>=5&&f->outputFormat().codec=="png");
+        REQUIRE(types->accessibleName()==uiText("图片格式","Image format"));
+        const QString base="样图.1"+uiText("-副本","-copy");
+        entry->setText(base+".png");
+        QTest::keyClick(types,Qt::Key_Down);
+        REQUIRE(f->outputFormat().codec=="jpeg"&&entry->text()==base+".jpg");
+        snapshot(*f,english?"format-en":"format-zh");
+        QTest::keyClick(types,Qt::Key_Down);
+        REQUIRE(f->outputFormat().codec=="bmp"&&entry->text()==base+".bmp");
+        QTest::keyClick(types,Qt::Key_Down);
+        REQUIRE(f->outputFormat().codec=="webp"&&entry->text()==base+".webp");
+        snapshot(*f,english?"webp-en":"webp-zh");
+        types->setCurrentIndex(0);
+        entry->setText(copy.chopped(4));f->accept();
+        REQUIRE(f->result()==QDialog::Accepted&&f->selectedFiles()==QStringList{copy});
     });
     QTest::mouseClick(bar.save,Qt::LeftButton);
     REQUIRE(QImage(source).convertToFormat(image.format())==image);
@@ -1216,7 +1260,7 @@ static void checkLanguages(Viewer &v,QApplication &app,QTemporaryDir &temp){
 static void checkStartupUpdates(Viewer &v){
     const QString zh="• 启动时自动检查新版本。\n• 支持稍后提醒或跳过指定版本。\n• 更新后自动恢复设置和桌面贴图。";
     const QString en="• Check for new versions at startup.\n• Remind me later or skip a specific release.\n• Restore settings and pins after updating.";
-    const QString version="1.10.16";
+    const QString version="1.10.17";
     int requests=0;
     QString offered=version;
     bool offline=false;
@@ -1307,7 +1351,7 @@ static void checkAutomaticUpdate(QTemporaryDir &temp){
     config.setValue("ui/language",int(mode));config.sync();
     const QByteArray payload(60000,'A');
     const auto hash=QCryptographicHash::hash(payload,QCryptographicHash::Sha256);
-    const QString version="1.10.16";
+    const QString version="1.10.17";
     const QString zh="• 更新包会在后台下载。\n• 可从托盘查看下载进度。\n• 校验完成后由你选择安装时间。";
     const QString en="• Downloads run in the background.\n• View progress from the tray.\n• Choose when to install after verification.";
     int checks=0,downloads=0,installs=0;
@@ -1395,7 +1439,7 @@ static void checkBackgroundDownload(Viewer &v,QTemporaryDir &temp){
     UpdateDialog::simulateRequest=[&](UpdateDialog &task,const QUrl &url){
         ++requests;
         if(task.state==UpdateDialog::Checking){
-            task.latest={"1.10.16",payload.size(),QCryptographicHash::hash(payload,QCryptographicHash::Sha256),{},{}};
+            task.latest={"1.10.17",payload.size(),QCryptographicHash::hash(payload,QCryptographicHash::Sha256),{},{}};
             task.setState(UpdateDialog::Available);
         }else{
             REQUIRE(url==task.latest.archive()&&task.state==UpdateDialog::Downloading);
@@ -1464,7 +1508,7 @@ static void checkBackgroundDownload(Viewer &v,QTemporaryDir &temp){
 }
 static void checkResume(QTemporaryDir &temp){
     const QByteArray bytes(80000,'x');
-    Release rel{"1.10.16",bytes.size(),QCryptographicHash::hash(bytes,QCryptographicHash::Sha256),{},{}};
+    Release rel{"1.10.17",bytes.size(),QCryptographicHash::hash(bytes,QCryptographicHash::Sha256),{},{}};
     const auto dir=temp.filePath("portable app/updates");
     const auto name="LightView-"+rel.version+"-"+QString::fromLatin1(rel.sha256.toHex())+".part";
     const auto part=dir+"/"+name;

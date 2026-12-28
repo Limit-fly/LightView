@@ -62,7 +62,7 @@ Starting with 1.10.5, the download window shows bytes transferred, total size, p
 - Only one viewer runs per Windows user session. Opening LightView again brings the existing window forward. Files opened in Explorer go to that window.
 - **Upgrading from 1.10.1 or earlier** requires one manual installation. Save your pins, quit from the tray, extract the entire ZIP and start 1.10.2. Older builds do not include the installer.
 
-[1.10.15 release notes](docs/RELEASE-v1.10.15.md) · [1.10.14 release notes](docs/RELEASE-v1.10.14.md) · [1.10.13 release notes](docs/RELEASE-v1.10.13.md) · [1.10.12 release notes](docs/RELEASE-v1.10.12.md) · [1.10.11 release notes](docs/RELEASE-v1.10.11.md) · [1.10.10 release notes](docs/RELEASE-v1.10.10.md) · [1.10.9 release notes](docs/RELEASE-v1.10.9.md) · [1.10.8 release notes](docs/RELEASE-v1.10.8.md) · [1.10.7 release notes](docs/RELEASE-v1.10.7.md) · [1.10.6 release notes](docs/RELEASE-v1.10.6.md) · [1.10.5 release notes](docs/RELEASE-v1.10.5.md) · [1.10.4 release notes](docs/RELEASE-v1.10.4.md) · [1.10.3 release notes](docs/RELEASE-v1.10.3.md) · [1.10.2 release notes](docs/RELEASE-v1.10.2.md) · [1.10.1 release notes](docs/RELEASE-v1.10.1.md#lightview-1101--english) · [1.10.0 release notes](docs/RELEASE-v1.10.0.md#lightview-1100--english)
+[1.10.16 release notes](docs/RELEASE-v1.10.16.md) · [1.10.15 release notes](docs/RELEASE-v1.10.15.md) · [1.10.14 release notes](docs/RELEASE-v1.10.14.md) · [1.10.13 release notes](docs/RELEASE-v1.10.13.md) · [1.10.12 release notes](docs/RELEASE-v1.10.12.md) · [1.10.11 release notes](docs/RELEASE-v1.10.11.md) · [1.10.10 release notes](docs/RELEASE-v1.10.10.md) · [1.10.9 release notes](docs/RELEASE-v1.10.9.md) · [1.10.8 release notes](docs/RELEASE-v1.10.8.md) · [1.10.7 release notes](docs/RELEASE-v1.10.7.md) · [1.10.6 release notes](docs/RELEASE-v1.10.6.md) · [1.10.5 release notes](docs/RELEASE-v1.10.5.md) · [1.10.4 release notes](docs/RELEASE-v1.10.4.md) · [1.10.3 release notes](docs/RELEASE-v1.10.3.md) · [1.10.2 release notes](docs/RELEASE-v1.10.2.md) · [1.10.1 release notes](docs/RELEASE-v1.10.1.md#lightview-1101--english) · [1.10.0 release notes](docs/RELEASE-v1.10.0.md#lightview-1100--english)
 
 ## Viewing and language
 
@@ -72,7 +72,9 @@ Use the bottom arrows to rotate left or right by 90°. Drag the slider for a liv
 
 Flip horizontally to swap left and right, or vertically to swap top and bottom in the current view. Active buttons are highlighted. Click again to undo a flip. Use Reset rotation and flips or switch images to restore the original orientation.
 
-The save icon exports the entire image with rotation and flips applied. The PNG copy preserves transparency and leaves the original untouched.
+Click the save icon on the bottom toolbar. In Save image as, use Image format to choose PNG, JPG, BMP, WebP or TIFF. The original format is selected by default. Read-only formats fall back to PNG. Changing formats updates the filename extension.
+
+The copy includes the entire rotated or flipped image and leaves the original untouched. PNG, WebP and TIFF preserve transparency. JPG and BMP use white for transparent areas.
 
  Right-click the image and choose **Image info** for dimensions, file details, zoom and shortcuts.
 

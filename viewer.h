@@ -9,6 +9,7 @@
 #include "startup.h"
 #include "previews.h"
 #include "rotation.h"
+#include "imagecopy.h"
 #include "navigation.h"
 
 namespace ui {
@@ -255,17 +256,28 @@ public:
     static QImage transformedImage(const QImage &original,const QTransform &transform){
         return transform.isIdentity()?original:original.transformed(transform,Qt::SmoothTransformation);
     }
-    QString writeTransformedCopy(QString name,const QString &source,const QImage &original,const QTransform &transform){
-        if(!name.endsWith(".png",Qt::CaseInsensitive)){
-            name+=".png";
-            if(QFileInfo::exists(name))return uiText("同名 PNG 已存在，请重新指定文件名。","A PNG with this name exists. Choose a new name.");
-        }
+    QString writeTransformedCopy(const QString &name,const QString &source,const QImage &original,
+                                 const QTransform &transform,const CopyFormat &fmt){
+        if(!fmt.accepts(QFileInfo(name).suffix()))
+            return uiText("扩展名和图片格式不一致，请重新选择。","Choose a filename that matches the image format.");
         if(QFileInfo(name)==QFileInfo(source))
             return uiText("为保留原图，请选择其他文件名。","Use a different filename to keep the original.");
+        auto image=transformedImage(original,transform);
+        if(fmt.whiteBackground()&&image.hasAlphaChannel()){
+            QImage flat(image.size(),QImage::Format_RGB32);
+            if(!flat.isNull()){
+                flat.fill(Qt::white);
+                flat.setColorSpace(image.colorSpace());
+                QPainter painter(&flat);painter.drawImage(0,0,image);
+            }
+            image=std::move(flat);
+        }
         QSaveFile file(name);
-        if(!file.open(QIODevice::WriteOnly)||
-           !transformedImage(original,transform).save(&file,"PNG")||!file.commit())
-            return uiText("保存失败，请检查可用内存、磁盘空间和写入权限。","Save failed. Check memory, disk space and write permissions.");
+        QImageWriter writer(&file,fmt.codec);
+        if(fmt.codec=="jpeg")writer.setQuality(95);
+        if(fmt.codec=="webp")writer.setQuality(100);
+        if(image.isNull()||!file.open(QIODevice::WriteOnly)||!writer.write(image)||!file.commit())
+            return uiText("保存失败，请尝试其他格式或检查磁盘空间和写入权限。","Save failed. Try another format or check disk space and write permissions.");
         return {};
     }
     void saveTransformedCopy(){
@@ -279,10 +291,9 @@ public:
             const auto transform=rotation.imageTransform();
             const QFileInfo info(source);
             const QDir dir=prefs.contains("capture/saveDirectory")?QDir(saveDirectory(&prefs)):info.dir();
-            const auto name=info.completeBaseName()+uiText("-副本.png","-copy.png");
-            FilePicker picker(this,FilePicker::SavePng,uiText("另存为 PNG 副本","Save a PNG copy"),dir.filePath(name));
+            CopyPicker picker(this,dir,info,format);
             if(picker.exec()!=QDialog::Accepted||picker.selectedFiles().isEmpty())return;
-            error=writeTransformedCopy(picker.selectedFiles().first(),source,original,transform);
+            error=writeTransformedCopy(picker.selectedFiles().first(),source,original,transform,picker.outputFormat());
         }
         if(!error.isEmpty())sheet(Error,error);
     }
