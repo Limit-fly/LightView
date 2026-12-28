@@ -143,9 +143,38 @@ static void checkNeighbors(Viewer &v,const QTemporaryDir &temp){
     v.show();v.hoverTimer.stop();v.activateWindow();v.setFocus();QTest::qWait(90);
     qInfo()<<"PASS adjacent originals and fitted frames, instant button/key hits, replacement, bursts, damaged files and stale results";
 }
+static void checkQualityEncoding(const QDir &folder){
+    QImage image(189,116,QImage::Format_RGB32);
+    for(int y=0;y<image.height();++y)for(int x=0;x<image.width();++x)
+        image.setPixel(x,y,qRgb((13*x+7*y)%256,(x*y)%256,(y*23+x)%256));
+    QSettings settings(folder.filePath("quality.ini"),QSettings::IniFormat);
+    REQUIRE(imageQuality(nullptr)==90&&imageQuality(&settings)==90);
+    for(int invalid:{-1,0,101}){
+        settings.setValue(imageQualityKey,invalid);
+        REQUIRE(imageQuality(&settings)==90);
+    }
+    for(auto fmt:CopyFormat::available({})){
+        QByteArray previous;
+        for(int value:{1,45,90,100}){
+            fmt.quality=value;
+            const auto path=folder.filePath("quality."+fmt.extensions.first());
+            REQUIRE(writeImageCopy(path,{},image,fmt).isEmpty());
+            QFile file(path);REQUIRE(file.open(QIODevice::ReadOnly));
+            const auto bytes=file.readAll();
+            if(fmt.codec=="jpeg"||fmt.codec=="webp"){
+                QBuffer encoded;REQUIRE(encoded.open(QIODevice::WriteOnly));
+                REQUIRE(image.save(&encoded,fmt.codec.constData(),value));
+                REQUIRE(bytes==encoded.data()&&bytes!=previous);
+            }else if(!previous.isEmpty()&&fmt.codec!="tiff")REQUIRE(bytes==previous);
+            previous=bytes;
+        }
+    }
+    qInfo()<<"PASS quality: actual JPG/WebP encoder output at 1, 45, 90 and 100 percent";
+}
 static void checkCopyFormats(Viewer &v,const QTemporaryDir &temp,const QImage &expected){
     const QDir folder(temp.filePath("navigation/copies"));
     REQUIRE(QDir().mkpath(folder.path()));
+    checkQualityEncoding(folder);
     const auto formats=CopyFormat::available("png");
     REQUIRE(formats.size()>=5);
     for(const auto &fmt:formats){
@@ -243,16 +272,24 @@ static void checkRotation(Viewer &v,const QTemporaryDir &temp){
         auto entry=f->findChild<QLineEdit*>("fileNameEdit");REQUIRE(entry);
         auto types=f->findChild<QComboBox*>("fileTypeCombo");
         REQUIRE(types&&types->count()>=5&&f->outputFormat().codec=="png");
+        auto quality=f->findChild<QSlider*>();
+        REQUIRE(quality&&!quality->isVisible()&&quality->value()==90);
         REQUIRE(types->accessibleName()==uiText("图片格式","Image format"));
         const QString base="样图.1"+uiText("-副本","-copy");
         entry->setText(base+".png");
         QTest::keyClick(types,Qt::Key_Down);
         REQUIRE(f->outputFormat().codec=="jpeg"&&entry->text()==base+".jpg");
+        REQUIRE(quality->isVisible()&&quality->accessibleName()==uiText("图片保存质量","Image quality"));
+        REQUIRE(quality->mapTo(f,QPoint()).y()>types->mapTo(f,types->rect().bottomLeft()).y());
         snapshot(*f,english?"format-en":"format-zh");
+        quality->setValue(62);
+        REQUIRE(f->outputFormat().quality==62);
         QTest::keyClick(types,Qt::Key_Down);
         REQUIRE(f->outputFormat().codec=="bmp"&&entry->text()==base+".bmp");
+        REQUIRE(!quality->isVisible());
         QTest::keyClick(types,Qt::Key_Down);
         REQUIRE(f->outputFormat().codec=="webp"&&entry->text()==base+".webp");
+        REQUIRE(quality->isVisible()&&f->outputFormat().quality==62);
         snapshot(*f,english?"webp-en":"webp-zh");
         types->setCurrentIndex(0);
         entry->setText(copy.chopped(4));f->accept();
@@ -510,8 +547,16 @@ static void chooseOutput(QWidget *owner,const QByteArray &initial,int index,cons
         auto types=picker->findChild<QComboBox*>("fileTypeCombo");
         auto entry=picker->findChild<QLineEdit*>("fileNameEdit");
         REQUIRE(types&&entry&&types->count()>=5);
+        auto quality=picker->findChild<QSlider*>();REQUIRE(quality);
+        REQUIRE(quality->isVisible()==picker->outputFormat().adjustableQuality());
         REQUIRE(picker->outputFormat().accepts(QFileInfo(entry->text()).suffix()));
         types->setCurrentIndex(index);
+        REQUIRE(quality->isVisible()==picker->outputFormat().adjustableQuality());
+        if(shot=="capture-save"){
+            REQUIRE(quality->value()==76);
+            quality->setValue(53);
+            REQUIRE(picker->outputFormat().quality==53);
+        }
         REQUIRE(picker->outputFormat().accepts(QFileInfo(entry->text()).suffix()));
         REQUIRE(picker->outputFormat().accepts(QFileInfo(output).suffix()));
         if(!shot.isEmpty())snapshot(*picker,shot+(english?"-en":"-zh"));
@@ -874,6 +919,8 @@ static void checkCapture(Viewer &v,QApplication &app,QTemporaryDir &temp){
         auto s=dynamic_cast<Sheet*>(QApplication::activeModalWidget());
         REQUIRE(s&&s->folderButton);
         REQUIRE(s->saveFormats.checkedId()==0&&s->saveFormats.buttons().size()==5);
+        auto quality=s->quality->slider;
+        REQUIRE(!quality->isEnabled()&&quality->value()==90);
         const auto formats=CopyFormat::available({});
         checkSettingsDrag(*s,s->saveFormats.button(1));
         REQUIRE(s->saveFormats.checkedId()==0);
@@ -882,6 +929,25 @@ static void checkCapture(Viewer &v,QApplication &app,QTemporaryDir &temp){
             REQUIRE(b&&b->text()==formats.at(i).shortName());
             QTest::mouseClick(b,Qt::LeftButton);
             REQUIRE(s->saveFormats.checkedId()==i&&captureFormat(&v.prefs).toLatin1()==formats[i].codec);
+            REQUIRE(quality->isEnabled()==(i==1||i==3));
+            if(i==1){
+                snapshot(*s,english?"quality-en":"quality-zh");
+                const auto initial=s->pos();
+                QTest::keyClick(quality,Qt::Key_End);
+                REQUIRE(quality->value()==100);
+                const QPoint handle(quality->width()-8,quality->height()/2);
+                QTest::mousePress(quality,Qt::LeftButton,Qt::NoModifier,handle);
+                REQUIRE(quality->isSliderDown());
+                QTest::mouseMove(quality,quality->rect().center());
+                QTest::mouseRelease(quality,Qt::LeftButton,Qt::NoModifier,quality->rect().center());
+                REQUIRE(s->pos()==initial&&qAbs(quality->value()-50)<=2);
+                quality->setValue(76);
+                REQUIRE(imageQuality(&v.prefs)==76);
+            }
+            if(i==3){
+                REQUIRE(quality->value()==76);
+                snapshot(*s,english?"quality-webp-en":"quality-webp-zh");
+            }
         }
         snapshot(*s,english?"default-format-en":"default-format-zh");
         checkSettingsDrag(*s,s);
@@ -911,9 +977,11 @@ static void checkCapture(Viewer &v,QApplication &app,QTemporaryDir &temp){
     QSettings config(v.prefs.fileName(),QSettings::IniFormat);
     REQUIRE(saveDirectory(&config)==destination);
     REQUIRE(config.value(captureFormatKey).toString()=="bmp");
+    REQUIRE(config.value(imageQualityKey).toInt()==76);
     QTimer::singleShot(60,&v,[]{
         auto s=dynamic_cast<Sheet*>(QApplication::activeModalWidget());
         REQUIRE(s&&s->saveFormats.checkedButton()&&s->saveFormats.checkedButton()->text()=="BMP");
+        REQUIRE(s->quality->slider->value()==76&&!s->quality->isEnabled());
         s->reject();
     });
     v.settings();
@@ -1075,6 +1143,7 @@ static void checkCapture(Viewer &v,QApplication &app,QTemporaryDir &temp){
         REQUIRE(d->grab(r).save("capture.png"));
         chooseOutput(d,"bmp",1,temp.filePath("capture.jpg"),"capture-save");
         REQUIRE(d->save()&&QImageReader(temp.filePath("capture.jpg")).format()=="jpeg");
+        REQUIRE(imageQuality(&v.prefs)==76);
         REQUIRE(captureFormat(&v.prefs)=="bmp");
         qInfo()<<"PASS capture formats: BMP default, one-time JPEG override";
         REQUIRE(QImage(temp.filePath("capture.jpg")).size()==start.size());
@@ -1186,11 +1255,16 @@ static void checkCapture(Viewer &v,QApplication &app,QTemporaryDir &temp){
     QTimer::singleShot(150,&v,[&]{
         auto picker=dynamic_cast<CopyPicker*>(QApplication::activeModalWidget());
         REQUIRE(picker&&picker->outputFormat().codec=="webp");
+        REQUIRE(picker->outputFormat().quality==76);
+        picker->findChild<QSlider*>()->setValue(33);
+        REQUIRE(picker->outputFormat().quality==33);
         REQUIRE(picker->selectedFiles()==QStringList{temp.filePath("单独保存.webp")});
         picker->findChild<QComboBox*>("fileTypeCombo")->setCurrentIndex(0);
         static_cast<QDialog*>(picker)->reject();
     });
     invoke(0);REQUIRE(pin->savedPath==second&&captureFormat(&v.prefs)=="webp");
+    REQUIRE(imageQuality(&v.prefs)==76);
+    qInfo()<<"PASS quality slider drag, persistence, format switching, override and cancellation";
     REQUIRE(!QFileInfo::exists(temp.filePath("单独保存.webp")));
     v.prefs.setValue(captureFormatKey,"bmp");
     qInfo()<<"PASS pin menu: save, overwrite, TIFF copy and cancellation";
@@ -1308,6 +1382,7 @@ static void checkLanguages(Viewer &v,QApplication &app,QTemporaryDir &temp){
             REQUIRE(d->folderButton->text()==(en?"Default save folder":"默认保存位置"));
             REQUIRE(d->folderButton->detail==before);
             REQUIRE(d->saveFormats.checkedButton()->accessibleName()==(en?"Default image format PNG":"默认保存图片格式 PNG"));
+            REQUIRE(d->quality->slider->accessibleName()==(en?"Image quality":"图片保存质量"));
             REQUIRE(v.filePath==saved&&v.windowTitle()==QFileInfo(saved).fileName()+(en?"  ·  LightView":"  ·  轻览"));
             REQUIRE(v.menu.items[0]->text()==(en?"Capture screen":"截图"));
             REQUIRE(v.menu.items[1]->text()==(en?"Download progress":"查看下载进度"));
@@ -1356,7 +1431,7 @@ static void checkLanguages(Viewer &v,QApplication &app,QTemporaryDir &temp){
 static void checkStartupUpdates(Viewer &v){
     const QString zh="• 启动时自动检查新版本。\n• 支持稍后提醒或跳过指定版本。\n• 更新后自动恢复设置和桌面贴图。";
     const QString en="• Check for new versions at startup.\n• Remind me later or skip a specific release.\n• Restore settings and pins after updating.";
-    const QString version="1.10.19";
+    const QString version="1.10.20";
     int requests=0;
     QString offered=version;
     bool offline=false;
@@ -1447,7 +1522,7 @@ static void checkAutomaticUpdate(QTemporaryDir &temp){
     config.setValue("ui/language",int(mode));config.sync();
     const QByteArray payload(60000,'A');
     const auto hash=QCryptographicHash::hash(payload,QCryptographicHash::Sha256);
-    const QString version="1.10.19";
+    const QString version="1.10.20";
     const QString zh="• 更新包会在后台下载。\n• 可从托盘查看下载进度。\n• 校验完成后由你选择安装时间。";
     const QString en="• Downloads run in the background.\n• View progress from the tray.\n• Choose when to install after verification.";
     int checks=0,downloads=0,installs=0;
@@ -1535,7 +1610,7 @@ static void checkBackgroundDownload(Viewer &v,QTemporaryDir &temp){
     UpdateDialog::simulateRequest=[&](UpdateDialog &task,const QUrl &url){
         ++requests;
         if(task.state==UpdateDialog::Checking){
-            task.latest={"1.10.19",payload.size(),QCryptographicHash::hash(payload,QCryptographicHash::Sha256),{},{}};
+            task.latest={"1.10.20",payload.size(),QCryptographicHash::hash(payload,QCryptographicHash::Sha256),{},{}};
             task.setState(UpdateDialog::Available);
         }else{
             REQUIRE(url==task.latest.archive()&&task.state==UpdateDialog::Downloading);
@@ -1604,7 +1679,7 @@ static void checkBackgroundDownload(Viewer &v,QTemporaryDir &temp){
 }
 static void checkResume(QTemporaryDir &temp){
     const QByteArray bytes(80000,'x');
-    Release rel{"1.10.19",bytes.size(),QCryptographicHash::hash(bytes,QCryptographicHash::Sha256),{},{}};
+    Release rel{"1.10.20",bytes.size(),QCryptographicHash::hash(bytes,QCryptographicHash::Sha256),{},{}};
     const auto dir=temp.filePath("portable app/updates");
     const auto name="LightView-"+rel.version+"-"+QString::fromLatin1(rel.sha256.toHex())+".part";
     const auto part=dir+"/"+name;

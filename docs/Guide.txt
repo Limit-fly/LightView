@@ -1,4 +1,4 @@
-LightView 1.10.18 for Windows x64
+LightView 1.10.19 for Windows x64
 
 Getting started
   Extract the entire archive and run LightView.exe. Keep the libraries and plugin folders together.
@@ -96,6 +96,9 @@ Desktop pins
   In Settings, choose Default image format for captures, scrolling captures and desktop pins.
   Select PNG (initial default), JPG, BMP, WebP or TIFF. The change applies immediately and
   persists across restarts. Choosing another format in Save as affects only that export.
+  Select JPG or WebP in Settings to adjust Image quality from 1% to 100%. Both use the same
+  default of 90%. In Save as, adjust the slider for just that export without changing the default.
+  The slider is hidden in Save as for PNG, BMP and TIFF.
   In Settings, choose Default save folder to change where new captures and pins are saved.
 
 Settings and exit

@@ -62,7 +62,7 @@ Starting with 1.10.5, the download window shows bytes transferred, total size, p
 - Only one viewer runs per Windows user session. Opening LightView again brings the existing window forward. Files opened in Explorer go to that window.
 - **Upgrading from 1.10.1 or earlier** requires one manual installation. Save your pins, quit from the tray, extract the entire ZIP and start 1.10.2. Older builds do not include the installer.
 
-[1.10.18 release notes](docs/RELEASE-v1.10.18.md) · [1.10.17 release notes](docs/RELEASE-v1.10.17.md) · [1.10.16 release notes](docs/RELEASE-v1.10.16.md) · [1.10.15 release notes](docs/RELEASE-v1.10.15.md) · [1.10.14 release notes](docs/RELEASE-v1.10.14.md) · [1.10.13 release notes](docs/RELEASE-v1.10.13.md) · [1.10.12 release notes](docs/RELEASE-v1.10.12.md) · [1.10.11 release notes](docs/RELEASE-v1.10.11.md) · [1.10.10 release notes](docs/RELEASE-v1.10.10.md) · [1.10.9 release notes](docs/RELEASE-v1.10.9.md) · [1.10.8 release notes](docs/RELEASE-v1.10.8.md) · [1.10.7 release notes](docs/RELEASE-v1.10.7.md) · [1.10.6 release notes](docs/RELEASE-v1.10.6.md) · [1.10.5 release notes](docs/RELEASE-v1.10.5.md) · [1.10.4 release notes](docs/RELEASE-v1.10.4.md) · [1.10.3 release notes](docs/RELEASE-v1.10.3.md) · [1.10.2 release notes](docs/RELEASE-v1.10.2.md) · [1.10.1 release notes](docs/RELEASE-v1.10.1.md#lightview-1101--english) · [1.10.0 release notes](docs/RELEASE-v1.10.0.md#lightview-1100--english)
+[1.10.19 release notes](docs/RELEASE-v1.10.19.md) · [1.10.18 release notes](docs/RELEASE-v1.10.18.md) · [1.10.17 release notes](docs/RELEASE-v1.10.17.md) · [1.10.16 release notes](docs/RELEASE-v1.10.16.md) · [1.10.15 release notes](docs/RELEASE-v1.10.15.md) · [1.10.14 release notes](docs/RELEASE-v1.10.14.md) · [1.10.13 release notes](docs/RELEASE-v1.10.13.md) · [1.10.12 release notes](docs/RELEASE-v1.10.12.md) · [1.10.11 release notes](docs/RELEASE-v1.10.11.md) · [1.10.10 release notes](docs/RELEASE-v1.10.10.md) · [1.10.9 release notes](docs/RELEASE-v1.10.9.md) · [1.10.8 release notes](docs/RELEASE-v1.10.8.md) · [1.10.7 release notes](docs/RELEASE-v1.10.7.md) · [1.10.6 release notes](docs/RELEASE-v1.10.6.md) · [1.10.5 release notes](docs/RELEASE-v1.10.5.md) · [1.10.4 release notes](docs/RELEASE-v1.10.4.md) · [1.10.3 release notes](docs/RELEASE-v1.10.3.md) · [1.10.2 release notes](docs/RELEASE-v1.10.2.md) · [1.10.1 release notes](docs/RELEASE-v1.10.1.md#lightview-1101--english) · [1.10.0 release notes](docs/RELEASE-v1.10.0.md#lightview-1100--english)
 
 ## Viewing and language
 
@@ -108,6 +108,8 @@ If the views no longer match, scroll back to the previous content and continue s
 **Quitting closes all pins.** Both Save and Save as let you choose the format. Save keeps the last folder and base name and updates the extension to match your default. Save as suggests a new timestamped filename. Exporting flattens annotations. Dismissing a pin leaves saved files intact.
 
 In **Settings → Default image format**, choose PNG, JPG, BMP, WebP or TIFF for captures, scrolling captures and desktop pins. The initial default is PNG. Your choice takes effect immediately and persists across restarts. Choosing another format in Save as applies only to that export.
+
+Select JPG or WebP to enable **Image quality**. Both formats share a default of 90%. Drag the slider from 1% to 100%. Higher quality usually produces larger files. In Save as, adjust the slider for just that export. This setting does not affect PNG, BMP or TIFF.
 
 ## Settings and limits
 

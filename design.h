@@ -361,11 +361,46 @@ public:
         label(p,{36,0,width()-38,height()},text(),14,isChecked()?purple:ink,500);
     }
 };
+inline constexpr int defaultImageQuality=90;
+class ImageQuality final:public QWidget {
+public:
+    QSlider *slider=new QSlider(Qt::Horizontal,this);
+    explicit ImageQuality(QWidget *parent):QWidget(parent){
+        slider->setRange(1,100);
+        slider->setValue(defaultImageQuality);
+        slider->setTracking(false);
+        slider->setCursor(Qt::PointingHandCursor);
+        slider->setStyleSheet(
+            "QSlider::groove:horizontal{height:6px;border-radius:3px;background:#e0ddef;}"
+            "QSlider::sub-page:horizontal{background:#7564d4;border-radius:3px;}"
+            "QSlider::handle:horizontal{width:16px;margin:-5px 0;border-radius:8px;background:#6252c6;}"
+            "QSlider::handle:horizontal:focus{background:#4936ba;}"
+            "QSlider::handle:horizontal:disabled,QSlider::sub-page:horizontal:disabled{background:#c7c3d9;}");
+        onLanguageChanged(this,[this]{
+            slider->setAccessibleName(uiText("图片保存质量","Image quality"));
+            slider->setToolTip(uiText("适用于 JPG 和 WebP","Applies to JPG and WebP"));
+            update();
+        });
+        connect(slider,&QSlider::sliderMoved,this,[this]{update();});
+        connect(slider,&QSlider::valueChanged,this,[this]{update();});
+    }
+    void resizeEvent(QResizeEvent *)override{
+        slider->setGeometry(112,0,width()-166,height());
+    }
+    void paintEvent(QPaintEvent *)override{
+        QPainter p(this);
+        if(!isEnabled())p.setOpacity(.55);
+        label(p,{4,0,106,height()},slider->accessibleName(),14,ink,500);
+        label(p,{width()-52,0,48,height()},QString::number(slider->sliderPosition())+"%",14,
+              isEnabled()?purple:muted,600,Qt::AlignRight|Qt::AlignVCenter);
+    }
+};
 class Sheet:public QDialog {
 public:
     Page page;QString message;
     RememberChoice *remember=nullptr,*startupUpdates=nullptr,*autoDownload=nullptr,*loginStartup=nullptr;
     QButtonGroup closeOptions,languages,saveFormats;
+    ImageQuality *quality=nullptr;
     void addChoices(QButtonGroup &group,int y,int current,const QList<Caption> &names){
         for(int i=0;i<names.size();++i){
             const int left=342*i/names.size(),right=342*(i+1)/names.size();
@@ -376,7 +411,7 @@ public:
     Button *updateButton=nullptr,*formatButton=nullptr,*keyButton=nullptr,*folderButton=nullptr;
     Sheet(Page type,QWidget *parent,QString msg={},CloseAction action=AskOnClose):QDialog(parent,Qt::Dialog|Qt::FramelessWindowHint|Qt::NoDropShadowWindowHint),page(type),message(msg){
         setAttribute(Qt::WA_TranslucentBackground);setWindowIcon(qApp->windowIcon());
-        setFixedSize(416,type==Settings?666:type==About?326:type==Error?254:282);
+        setFixedSize(416,type==Settings?696:type==About?326:type==Error?254:282);
         auto title=QStringList{uiText("关闭轻览","Close LightView"),uiText("设置","Settings"),uiText("关于轻览","About LightView"),uiText("无法打开图片","Cannot open image")}.at(page);
         setWindowTitle(title);
         button(this,Close,Caption("关闭","Close"),Round,{351,29,36,36},[this]{reject();});
@@ -388,18 +423,19 @@ public:
             new SettingsDrag(this);
             updateButton=new Button(this,None,Caption("检查更新","Check for updates"),Soft,{188,29,153,36});
             startupUpdates=new RememberChoice(this,Caption("启动时自动检查更新","Check for updates on startup"));
-            startupUpdates->setGeometry(30,527,348,37);
+            startupUpdates->setGeometry(30,557,348,37);
             autoDownload=new RememberChoice(this,Caption("自动后台下载更新","Download updates in the background"));
-            autoDownload->setGeometry(30,566,348,37);
+            autoDownload->setGeometry(30,596,348,37);
             loginStartup=new RememberChoice(this,Caption("开机自动启动并隐藏到托盘","Start in the tray when I sign in"));
-            loginStartup->setGeometry(30,605,348,37);
+            loginStartup->setGeometry(30,635,348,37);
             onLanguageChanged(this,[this]{setWindowTitle(uiText("设置","Settings"));update();});
             addChoices(closeOptions,114,action,{{"每次询问","Ask every time"},{"隐藏到托盘","Hide to tray"},{"退出软件","Quit"}});
             addChoices(languages,218,languageMode,{{"跟随系统","System"},{"简体中文","Chinese"},{"英语","English"}});
             connect(&closeOptions,&QButtonGroup::idToggled,this,[this]{update();});
-            keyButton=new Button(this,Snip,Caption("截图快捷键","Capture shortcut"),LinkRow,{34,355,348,55});
-            folderButton=new Button(this,Folder,Caption("默认保存位置","Default save folder"),LinkRow,{34,416,348,55},QDir::toNativeSeparators(saveDirectory()));
-            formatButton=new Button(this,Photo,Caption("默认看图软件","Default image viewer"),LinkRow,{34,477,348,44});
+            quality=new ImageQuality(this);quality->setGeometry(34,347,348,36);
+            keyButton=new Button(this,Snip,Caption("截图快捷键","Capture shortcut"),LinkRow,{34,385,348,55});
+            folderButton=new Button(this,Folder,Caption("默认保存位置","Default save folder"),LinkRow,{34,446,348,55},QDir::toNativeSeparators(saveDirectory()));
+            formatButton=new Button(this,Photo,Caption("默认看图软件","Default image viewer"),LinkRow,{34,507,348,44});
         } else if(page==About){
             new SettingsDrag(this);
             updateButton=new Button(this,None,Caption("检查更新","Check for updates"),Soft,{36,245,169,46});

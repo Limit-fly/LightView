@@ -271,7 +271,7 @@ public:
             const auto transform=rotation.imageTransform();
             const QFileInfo info(source);
             const QDir dir=prefs.contains("capture/saveDirectory")?QDir(saveDirectory(&prefs)):info.dir();
-            CopyPicker picker(this,dir,info,format);
+            CopyPicker picker(this,dir,info,format,&prefs);
             if(picker.exec()!=QDialog::Accepted||picker.selectedFiles().isEmpty())return;
             error=writeTransformedCopy(picker.selectedFiles().first(),source,original,transform,picker.outputFormat());
         }
@@ -300,6 +300,25 @@ public:
             labels.append(Caption(fmt.shortName()));
         }
         d.addChoices(d.saveFormats,302,selected,labels);
+        d.quality->slider->setValue(imageQuality(&prefs));
+        d.quality->setEnabled(formats.at(selected).adjustableQuality());
+        connect(&d.saveFormats,&QButtonGroup::idToggled,&d,[&d,formats](int id,bool checked){
+            if(checked)d.quality->setEnabled(formats.at(id).adjustableQuality());
+        });
+        connect(d.quality->slider,&QSlider::valueChanged,&d,[this,&d](int value){
+            const auto old=prefs.value(imageQualityKey);
+            prefs.setValue(imageQualityKey,value);prefs.sync();
+            if(prefs.status()==QSettings::NoError)return;
+            if(old.isValid())prefs.setValue(imageQualityKey,old);
+            else prefs.remove(imageQualityKey);
+            QSignalBlocker block(d.quality->slider);
+            d.quality->slider->setValue(imageQuality(&prefs));
+            d.quality->update();
+            Sheet error(Error,&d,uiText("无法写入轻览配置，请检查文件权限。","Cannot save settings. Check file permissions."));
+            error.setWindowTitle(uiText("无法设置图片保存质量","Cannot set image quality"));
+            new SettingsDrag(&error);
+            constrain(&error,d.geometry().center()-error.rect().center(),d.screen());error.exec();
+        });
         for(auto b:d.saveFormats.buttons())onLanguageChanged(b,[b]{
             b->setAccessibleName(uiText("默认保存图片格式 ","Default image format ")+b->text());
         });

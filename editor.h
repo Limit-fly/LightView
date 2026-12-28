@@ -812,7 +812,7 @@ public:
         const auto stem=canvas->desktop||editingPin?screenshotStem():
             f.completeBaseName()+(canvas->area!=canvas->original.rect()?uiText("-截图","-crop"):uiText("-编辑","-edit"));
         const auto format=(editingPin||canvas->desktop)?captureFormat(prefs):sourceFormat;
-        CopyPicker picker(this,folder,f,format,stem);
+        CopyPicker picker(this,folder,f,format,prefs,stem);
         if(picker.exec()!=QDialog::Accepted||picker.selectedFiles().isEmpty())return false;
         return saveTo(picker.selectedFiles().first(),picker.outputFormat());
     }

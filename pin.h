@@ -76,7 +76,7 @@ private:
         if(!folder.exists()&&(!prefs||!prefs->contains("capture/saveDirectory")))
             QDir().mkpath(folder.absolutePath());
         const auto title=as?uiText("贴图另存为","Save pin as"):uiText("保存贴图","Save pin");
-        CopyPicker picker(this,folder,previous,captureFormat(prefs),reuse?previous.completeBaseName():screenshotStem(),title);
+        CopyPicker picker(this,folder,previous,captureFormat(prefs),prefs,reuse?previous.completeBaseName():screenshotStem(),title);
         if(picker.exec()!=QDialog::Accepted||picker.selectedFiles().isEmpty())return;
         const auto name=picker.selectedFiles().first();
         const auto error=writeImageCopy(name,originalPath,image,picker.outputFormat());

@@ -5,6 +5,8 @@ namespace ui {
 struct CopyFormat {
     QByteArray codec;
     QStringList extensions;
+    int quality=defaultImageQuality;
+    bool adjustableQuality()const{return codec=="jpeg"||codec=="webp";}
 
     bool accepts(const QString &suffix)const{
         return extensions.contains(suffix,Qt::CaseInsensitive);
@@ -44,6 +46,11 @@ struct CopyFormat {
 };
 
 inline constexpr char captureFormatKey[]="capture/saveFormat";
+inline constexpr char imageQualityKey[]="capture/saveQuality";
+inline int imageQuality(const QSettings *prefs){
+    const int value=prefs?prefs->value(imageQualityKey).toInt():0;
+    return value>=1&&value<=100?value:defaultImageQuality;
+}
 inline QString captureFormat(const QSettings *prefs){
     const auto stored=prefs?CopyFormat::canonical(prefs->value(captureFormatKey).toByteArray()):QByteArray();
     // A portable installation may no longer have the original writer plugin.
@@ -68,8 +75,7 @@ inline QString writeImageCopy(const QString &name,const QString &source,QImage i
     }
     QSaveFile file(name);
     QImageWriter writer(&file,fmt.codec);
-    if(fmt.codec=="jpeg")writer.setQuality(95);
-    if(fmt.codec=="webp")writer.setQuality(100);
+    if(fmt.adjustableQuality())writer.setQuality(fmt.quality);
     if(image.isNull()||!file.open(QIODevice::WriteOnly)||!writer.write(image)||!file.commit())
         return uiText("保存失败，请尝试其他格式或检查磁盘空间和写入权限。","Save failed. Try another format or check disk space and write permissions.");
     return {};
@@ -80,6 +86,7 @@ class CopyPicker final : public FilePicker {
     QComboBox *types;
     QLineEdit *entry;
     QLabel *note;
+    ImageQuality *quality;
     bool fallback=true;
 
     void syncName(){
@@ -103,13 +110,18 @@ class CopyPicker final : public FilePicker {
         if(types->currentIndex()<0)return;
         syncName();
         const auto fmt=outputFormat();
+        quality->setVisible(fmt.adjustableQuality());
+        layout()->setContentsMargins(34,84,34,fmt.adjustableQuality()?74:34);
+        layout()->activate();
         note->setText(fmt.whiteBackground()?uiText("透明区域将填充白色","Transparent areas will be white"):
             fallback&&fmt.codec=="png"?uiText("原格式不支持保存，已选用 PNG","Source format is read-only. Using PNG."):QString());
     }
 public:
     CopyPicker(QWidget *owner,const QDir &dir,const QFileInfo &source,const QString &format,
-               const QString &stem={},const QString &title={})
-        :FilePicker(owner,SaveCopy,title.isEmpty()?uiText("图片另存为","Save image as"):title,dir.absolutePath()){
+               const QSettings *prefs=nullptr,const QString &stem={},const QString &title={})
+        :FilePicker(owner,SaveCopy,title.isEmpty()?uiText("图片另存为","Save image as"):title,dir.absolutePath()),
+         quality(new ImageQuality(this)){
+        quality->slider->setValue(imageQuality(prefs));
         const auto codec=CopyFormat::canonical(format.isEmpty()?source.suffix().toLatin1():format.toLatin1());
         choices=CopyFormat::available(codec);
         types=findChild<QComboBox*>("fileTypeCombo");
@@ -134,7 +146,16 @@ public:
         formatChanged();
         connect(types,&QComboBox::currentIndexChanged,this,[this]{formatChanged();});
     }
-    CopyFormat outputFormat()const{return choices.at(types->currentIndex());}
+    void resizeEvent(QResizeEvent *event)override{
+        FilePicker::resizeEvent(event);
+        quality->setGeometry(34,height()-68,width()-68,36);
+        note->setGeometry(269,28,width()-345,40);
+    }
+    CopyFormat outputFormat()const{
+        auto fmt=choices.at(types->currentIndex());
+        fmt.quality=quality->slider->value();
+        return fmt;
+    }
     void accept()override{
         // Resolve the extension before Qt asks about replacing an existing file.
         syncName();
