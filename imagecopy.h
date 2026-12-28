@@ -10,11 +10,15 @@ struct CopyFormat {
         return extensions.contains(suffix,Qt::CaseInsensitive);
     }
     bool whiteBackground()const{return codec=="jpeg"||codec=="bmp";}
+    QString shortName()const{
+        if(codec=="jpeg")return QStringLiteral("JPG");
+        if(codec=="webp")return QStringLiteral("WebP");
+        return QString::fromLatin1(codec.toUpper());
+    }
     QString filter()const{
         QStringList patterns;
         for(const auto &extension:extensions)patterns<<"*."+extension;
-        const auto label=codec=="jpeg"?QStringLiteral("JPG / JPEG"):
-                         codec=="webp"?QStringLiteral("WebP"):QString::fromLatin1(codec.toUpper());
+        const auto label=codec=="jpeg"?QStringLiteral("JPG / JPEG"):shortName();
         return label+uiText(" 图片 ("," image (")+patterns.join(' ')+")";
     }
     static QByteArray canonical(QByteArray fmt){
@@ -38,6 +42,15 @@ struct CopyFormat {
         return choices;
     }
 };
+
+inline constexpr char captureFormatKey[]="capture/saveFormat";
+inline QString captureFormat(const QSettings *prefs){
+    const auto stored=prefs?CopyFormat::canonical(prefs->value(captureFormatKey).toByteArray()):QByteArray();
+    // A portable installation may no longer have the original writer plugin.
+    for(const auto &fmt:CopyFormat::available({}))
+        if(fmt.codec==stored)return QString::fromLatin1(stored);
+    return QStringLiteral("png");
+}
 
 inline QString writeImageCopy(const QString &name,const QString &source,QImage image,const CopyFormat &fmt){
     if(!fmt.accepts(QFileInfo(name).suffix()))

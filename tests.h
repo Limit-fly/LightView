@@ -510,6 +510,7 @@ static void chooseOutput(QWidget *owner,const QByteArray &initial,int index,cons
         auto types=picker->findChild<QComboBox*>("fileTypeCombo");
         auto entry=picker->findChild<QLineEdit*>("fileNameEdit");
         REQUIRE(types&&entry&&types->count()>=5);
+        REQUIRE(picker->outputFormat().accepts(QFileInfo(entry->text()).suffix()));
         types->setCurrentIndex(index);
         REQUIRE(picker->outputFormat().accepts(QFileInfo(entry->text()).suffix()));
         REQUIRE(picker->outputFormat().accepts(QFileInfo(output).suffix()));
@@ -524,7 +525,9 @@ static void checkEditor(Viewer &v,QTemporaryDir &temp,QApplication &app){
         auto source=dir.filePath("sky.jpeg"),copy=dir.filePath("sky.webp");
         QImage image(500,300,QImage::Format_RGB32);image.fill(Qt::blue);
         REQUIRE(image.save(source));
-        Editor photo(&v,source,QImage(source),nullptr,nullptr,"jpeg");
+        QSettings prefs(dir.filePath("capture.ini"),QSettings::IniFormat);
+        prefs.setValue(captureFormatKey,"bmp");
+        Editor photo(&v,source,QImage(source),nullptr,&prefs,"jpeg");
         photo.show();app.processEvents();
         chooseOutput(&photo,"jpeg",3,copy,"editor-save");
         REQUIRE(photo.save());
@@ -533,6 +536,8 @@ static void checkEditor(Viewer &v,QTemporaryDir &temp,QApplication &app){
         photo.reject();
         qInfo()<<"PASS editor formats: JPEG to WebP";
     }
+    // Closing the modal picker may have moved hover focus outside the viewer.
+    v.syncHover(v.rect().center());
     REQUIRE(v.grip->isVisible());
     const QSize original=v.size();
     const QPoint pt=v.grip->rect().center();
@@ -699,7 +704,7 @@ struct WheelFixture{
     }
     ~WheelFixture(){if(handle)DestroyWindow(handle);}
 };
-static void checkScrolling(QApplication &app,QTemporaryDir &temp){
+static void checkScrolling(QApplication &app,QTemporaryDir &temp,QSettings &prefs){
     auto s=QGuiApplication::screenAt(QCursor::pos());if(!s)s=app.primaryScreen();
     const int w=460,h=360,top=48,bottom=27,content=h-top-bottom;
     QImage document(w,2600,QImage::Format_RGB32);document.fill(Qt::white);
@@ -742,7 +747,7 @@ static void checkScrolling(QApplication &app,QTemporaryDir &temp){
     QImage desktop(s->geometry().size(),QImage::Format_RGB32);desktop.fill(QColor("#e9ecf6"));
     const QPoint origin(48,65);
     {QPainter p(&desktop);p.drawImage(origin,frame(0));}
-    Editor editor(nullptr,{},desktop,s);
+    Editor editor(nullptr,{},desktop,s,&prefs);
     editor.setModal(true);editor.setWindowState(Qt::WindowFullScreen);editor.show();
     editor.raise();editor.activateWindow();QTest::qWait(55);
     auto c=editor.canvas;
@@ -785,7 +790,7 @@ static void checkScrolling(QApplication &app,QTemporaryDir &temp){
     REQUIRE(c->stitched&&editor.bar->isVisible()&&!editor.longBtn->isEnabled());
     REQUIRE(c->result().copy(0,0,w,100)==annotated.copy(0,0,w,100));
     c->undo();REQUIRE(c->result()==frame(0,731));
-    chooseOutput(&editor,"png",2,temp.filePath("long.bmp"));
+    chooseOutput(&editor,"bmp",2,temp.filePath("long.bmp"),"long-save");
     REQUIRE(editor.save()&&QImageReader(temp.filePath("long.bmp")).format()=="bmp");
     REQUIRE(QImage(temp.filePath("long.bmp")).convertToFormat(QImage::Format_RGB32)==frame(0,731));
     REQUIRE(editor.grab(editor.imageRect().united(editor.bar->geometry()).adjusted(-7,-43,7,5)).save("long-result.png"));
@@ -862,9 +867,23 @@ static void checkCapture(Viewer &v,QApplication &app,QTemporaryDir &temp){
     const auto destination=temp.filePath("贴图存档");
     REQUIRE(QDir().mkpath(destination));
     v.prefs.setValue("capture/saveDirectory",temp.path());
+    REQUIRE(captureFormat(nullptr)=="png"&&captureFormat(&v.prefs)=="png");
+    v.prefs.setValue(captureFormatKey,"unsupported");
+    REQUIRE(captureFormat(&v.prefs)=="png");
     QTimer::singleShot(60,&v,[&]{
         auto s=dynamic_cast<Sheet*>(QApplication::activeModalWidget());
         REQUIRE(s&&s->folderButton);
+        REQUIRE(s->saveFormats.checkedId()==0&&s->saveFormats.buttons().size()==5);
+        const auto formats=CopyFormat::available({});
+        checkSettingsDrag(*s,s->saveFormats.button(1));
+        REQUIRE(s->saveFormats.checkedId()==0);
+        for(int i:{1,3,4,0,2}){
+            auto b=s->saveFormats.button(i);
+            REQUIRE(b&&b->text()==formats.at(i).shortName());
+            QTest::mouseClick(b,Qt::LeftButton);
+            REQUIRE(s->saveFormats.checkedId()==i&&captureFormat(&v.prefs).toLatin1()==formats[i].codec);
+        }
+        snapshot(*s,english?"default-format-en":"default-format-zh");
         checkSettingsDrag(*s,s);
         checkSettingsDrag(*s,s->folderButton);
         auto action=s->closeOptions.checkedId();
@@ -891,6 +910,14 @@ static void checkCapture(Viewer &v,QApplication &app,QTemporaryDir &temp){
     v.settings();
     QSettings config(v.prefs.fileName(),QSettings::IniFormat);
     REQUIRE(saveDirectory(&config)==destination);
+    REQUIRE(config.value(captureFormatKey).toString()=="bmp");
+    QTimer::singleShot(60,&v,[]{
+        auto s=dynamic_cast<Sheet*>(QApplication::activeModalWidget());
+        REQUIRE(s&&s->saveFormats.checkedButton()&&s->saveFormats.checkedButton()->text()=="BMP");
+        s->reject();
+    });
+    v.settings();
+    qInfo()<<"PASS default format: five choices, fallback, persistence and reopening";
     qInfo()<<"PASS persistent default folder";
     {
         KeySettings keys(&v,v.captureKey);
@@ -928,6 +955,7 @@ static void checkCapture(Viewer &v,QApplication &app,QTemporaryDir &temp){
         auto existing=v.captureKey.current;
         REQUIRE(!v.captureKey.apply(another.current).isEmpty()&&v.captureKey.current==existing&&v.captureKey.ready());
         Sheet settings(Settings,nullptr);
+        v.setupSaveFormats(settings);
         settings.keyButton->detail=v.captureKey.description();snapshot(settings,"hotkey-settings");
         QTimer::singleShot(50,&v,[]{
             auto d=dynamic_cast<KeySettings*>(QApplication::activeModalWidget());REQUIRE(d);
@@ -1045,9 +1073,10 @@ static void checkCapture(Viewer &v,QApplication &app,QTemporaryDir &temp){
         c->undo();REQUIRE(c->result()==out);
         auto r=d->imageRect().united(d->bar->geometry()).adjusted(-26,-47,26,12);
         REQUIRE(d->grab(r).save("capture.png"));
-        chooseOutput(d,"png",1,temp.filePath("capture.jpg"),"capture-save");
+        chooseOutput(d,"bmp",1,temp.filePath("capture.jpg"),"capture-save");
         REQUIRE(d->save()&&QImageReader(temp.filePath("capture.jpg")).format()=="jpeg");
-        qInfo()<<"PASS capture formats: PNG to JPEG";
+        REQUIRE(captureFormat(&v.prefs)=="bmp");
+        qInfo()<<"PASS capture formats: BMP default, one-time JPEG override";
         REQUIRE(QImage(temp.filePath("capture.jpg")).size()==start.size());
         d->paletteKey->click();REQUIRE(d->panel->isVisible()&&d->rect().contains(d->panel->geometry()));
         snapshot(*d->panel,"arrows");
@@ -1092,13 +1121,14 @@ static void checkCapture(Viewer &v,QApplication &app,QTemporaryDir &temp){
     REQUIRE(pin->prefs==&v.prefs&&pin->marks.size()==3);
     QTimer::singleShot(150,&v,[&]{
         auto picker=dynamic_cast<CopyPicker*>(QApplication::activeModalWidget());
-        REQUIRE(picker&&picker->outputFormat().codec=="png");
+        REQUIRE(picker&&picker->outputFormat().codec=="bmp");
         REQUIRE(picker->windowTitle()==uiText("保存贴图","Save pin"));
-        REQUIRE(picker->selectedFiles().first().endsWith(".png"));
+        REQUIRE(picker->selectedFiles().first().endsWith(".bmp"));
         picker->accept();
     });
     invoke(0);
     const auto first=pin->savedPath;
+    REQUIRE(QImageReader(first).format()=="bmp");
     REQUIRE(QFileInfo(first).absolutePath()==destination);
     REQUIRE(QImage(first).convertToFormat(pinnedPixels.format())==pinnedPixels);
     QTimer::singleShot(140,&v,[&]{
@@ -1125,6 +1155,7 @@ static void checkCapture(Viewer &v,QApplication &app,QTemporaryDir &temp){
         REQUIRE(f&&f->directory().absolutePath()==destination);
         auto entry=f->findChild<QLineEdit*>("fileNameEdit");REQUIRE(entry);
         REQUIRE(f->windowTitle()==(english?"Save pin as":"贴图另存为"));
+        REQUIRE(entry->text().endsWith(".bmp"));
         f->findChild<QComboBox*>("fileTypeCombo")->setCurrentIndex(4);
         REQUIRE(entry->text().endsWith(".tif"));
         snapshot(*f,english?"save-en":"save-zh");
@@ -1136,10 +1167,14 @@ static void checkCapture(Viewer &v,QApplication &app,QTemporaryDir &temp){
     invoke(1);
     REQUIRE(CopyFormat::canonical(QImageReader(second).format())=="tiff");
     REQUIRE(pin->savedPath==second&&QImage(second).convertToFormat(pin->image.format())==pin->image);
+    REQUIRE(captureFormat(&v.prefs)=="bmp");
+    v.prefs.setValue(captureFormatKey,"webp");
     const auto edited=pin->image;
     QTimer::singleShot(150,&v,[&]{
         auto ed=dynamic_cast<Editor*>(QApplication::activeModalWidget());
         REQUIRE(ed&&ed->canvas->result()==edited);
+        chooseOutput(ed,"webp",0,temp.filePath("pin-edit.png"));
+        REQUIRE(ed->save()&&QImageReader(temp.filePath("pin-edit.png")).format()=="png");
         ed->reject();
     });
     invoke(2);REQUIRE(pin->image==edited&&pin->geometry()==bounds);
@@ -1150,12 +1185,14 @@ static void checkCapture(Viewer &v,QApplication &app,QTemporaryDir &temp){
     invoke(1);REQUIRE(pin->savedPath==second);
     QTimer::singleShot(150,&v,[&]{
         auto picker=dynamic_cast<CopyPicker*>(QApplication::activeModalWidget());
-        REQUIRE(picker&&picker->outputFormat().codec=="tiff");
-        REQUIRE(picker->selectedFiles()==QStringList{second});
+        REQUIRE(picker&&picker->outputFormat().codec=="webp");
+        REQUIRE(picker->selectedFiles()==QStringList{temp.filePath("单独保存.webp")});
         picker->findChild<QComboBox*>("fileTypeCombo")->setCurrentIndex(0);
         static_cast<QDialog*>(picker)->reject();
     });
-    invoke(0);REQUIRE(pin->savedPath==second&&pin->saveFormat()=="tif");
+    invoke(0);REQUIRE(pin->savedPath==second&&captureFormat(&v.prefs)=="webp");
+    REQUIRE(!QFileInfo::exists(temp.filePath("单独保存.webp")));
+    v.prefs.setValue(captureFormatKey,"bmp");
     qInfo()<<"PASS pin menu: save, overwrite, TIFF copy and cancellation";
     wheel(-120);
     REQUIRE(pin->size()==pinnedBounds.size()&&pin->image==edited);
@@ -1270,6 +1307,7 @@ static void checkLanguages(Viewer &v,QApplication &app,QTemporaryDir &temp){
             REQUIRE(QSettings(v.prefs.fileName(),QSettings::IniFormat).value("updates/checkOnStartup").toBool());
             REQUIRE(d->folderButton->text()==(en?"Default save folder":"默认保存位置"));
             REQUIRE(d->folderButton->detail==before);
+            REQUIRE(d->saveFormats.checkedButton()->accessibleName()==(en?"Default image format PNG":"默认保存图片格式 PNG"));
             REQUIRE(v.filePath==saved&&v.windowTitle()==QFileInfo(saved).fileName()+(en?"  ·  LightView":"  ·  轻览"));
             REQUIRE(v.menu.items[0]->text()==(en?"Capture screen":"截图"));
             REQUIRE(v.menu.items[1]->text()==(en?"Download progress":"查看下载进度"));
@@ -1318,7 +1356,7 @@ static void checkLanguages(Viewer &v,QApplication &app,QTemporaryDir &temp){
 static void checkStartupUpdates(Viewer &v){
     const QString zh="• 启动时自动检查新版本。\n• 支持稍后提醒或跳过指定版本。\n• 更新后自动恢复设置和桌面贴图。";
     const QString en="• Check for new versions at startup.\n• Remind me later or skip a specific release.\n• Restore settings and pins after updating.";
-    const QString version="1.10.18";
+    const QString version="1.10.19";
     int requests=0;
     QString offered=version;
     bool offline=false;
@@ -1409,7 +1447,7 @@ static void checkAutomaticUpdate(QTemporaryDir &temp){
     config.setValue("ui/language",int(mode));config.sync();
     const QByteArray payload(60000,'A');
     const auto hash=QCryptographicHash::hash(payload,QCryptographicHash::Sha256);
-    const QString version="1.10.18";
+    const QString version="1.10.19";
     const QString zh="• 更新包会在后台下载。\n• 可从托盘查看下载进度。\n• 校验完成后由你选择安装时间。";
     const QString en="• Downloads run in the background.\n• View progress from the tray.\n• Choose when to install after verification.";
     int checks=0,downloads=0,installs=0;
@@ -1497,7 +1535,7 @@ static void checkBackgroundDownload(Viewer &v,QTemporaryDir &temp){
     UpdateDialog::simulateRequest=[&](UpdateDialog &task,const QUrl &url){
         ++requests;
         if(task.state==UpdateDialog::Checking){
-            task.latest={"1.10.18",payload.size(),QCryptographicHash::hash(payload,QCryptographicHash::Sha256),{},{}};
+            task.latest={"1.10.19",payload.size(),QCryptographicHash::hash(payload,QCryptographicHash::Sha256),{},{}};
             task.setState(UpdateDialog::Available);
         }else{
             REQUIRE(url==task.latest.archive()&&task.state==UpdateDialog::Downloading);
@@ -1566,7 +1604,7 @@ static void checkBackgroundDownload(Viewer &v,QTemporaryDir &temp){
 }
 static void checkResume(QTemporaryDir &temp){
     const QByteArray bytes(80000,'x');
-    Release rel{"1.10.18",bytes.size(),QCryptographicHash::hash(bytes,QCryptographicHash::Sha256),{},{}};
+    Release rel{"1.10.19",bytes.size(),QCryptographicHash::hash(bytes,QCryptographicHash::Sha256),{},{}};
     const auto dir=temp.filePath("portable app/updates");
     const auto name="LightView-"+rel.version+"-"+QString::fromLatin1(rel.sha256.toHex())+".part";
     const auto part=dir+"/"+name;
@@ -2035,7 +2073,7 @@ int runTests(QApplication &app,const QStringList &input){
     if(QSystemTrayIcon::isSystemTrayAvailable()) REQUIRE(!v.isVisible()&&v.tray.isVisible());
     else REQUIRE(v.isMinimized());
     checkCapture(v,app,temp);
-    checkScrolling(app,temp);
+    checkScrolling(app,temp,v.prefs);
     changeClose(ToTray,AskOnClose);REQUIRE(!v.isVisible()||v.isMinimized());
     v.tray.activated(QSystemTrayIcon::Trigger);app.processEvents();REQUIRE(v.isVisible()&&!v.isMinimized());
     choose(Confirm,uiText("关闭","Close"),"ask-again");v.close();REQUIRE(v.isVisible());

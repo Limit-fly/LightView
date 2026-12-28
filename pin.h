@@ -15,7 +15,7 @@ public:
     QImage image,source;
     QVector<Mark> marks;
     QPointer<QSettings> prefs;
-    QString savedPath,originalPath,originalFormat;
+    QString savedPath,originalPath;
     TrayMenu menu{4};
     DesktopPin(QImage pixels, QRect location, QScreen *monitor, QSettings *config=nullptr)
         : QWidget(nullptr, Qt::Tool | Qt::FramelessWindowHint |
@@ -32,10 +32,6 @@ public:
         menu.add(Export,Caption("另存为","Save as"),61,[this]{save(true);});
         menu.add(Pencil,Caption("再次编辑","Edit again"),103,[this]{edit();});
         menu.add(RemoveMark,Caption("销毁","Dismiss pin"),159,[this]{close();});
-    }
-    QString saveFormat()const{
-        if(!savedPath.isEmpty())return QFileInfo(savedPath).suffix();
-        return originalPath.isEmpty()?QStringLiteral("png"):originalFormat;
     }
     void edit();
     void applyCrop(QRect crop,QImage pixels){
@@ -80,7 +76,7 @@ private:
         if(!folder.exists()&&(!prefs||!prefs->contains("capture/saveDirectory")))
             QDir().mkpath(folder.absolutePath());
         const auto title=as?uiText("贴图另存为","Save pin as"):uiText("保存贴图","Save pin");
-        CopyPicker picker(this,folder,previous,saveFormat(),reuse?previous.completeBaseName():screenshotStem(),title);
+        CopyPicker picker(this,folder,previous,captureFormat(prefs),reuse?previous.completeBaseName():screenshotStem(),title);
         if(picker.exec()!=QDialog::Accepted||picker.selectedFiles().isEmpty())return;
         const auto name=picker.selectedFiles().first();
         const auto error=writeImageCopy(name,originalPath,image,picker.outputFormat());

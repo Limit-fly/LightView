@@ -757,7 +757,7 @@ public:
         else{
             const QRect r=imageRect();
             pin=new DesktopPin(std::move(out),QRect(mapToGlobal(r.topLeft()),r.size()),screen(),prefs);
-            pin->originalPath=path;pin->originalFormat=sourceFormat;
+            pin->originalPath=path;
         }
         pin->source=std::move(source);pin->marks=std::move(visible);
         accept();
@@ -811,7 +811,7 @@ public:
             QDir(saveDirectory(prefs)):f.dir();
         const auto stem=canvas->desktop||editingPin?screenshotStem():
             f.completeBaseName()+(canvas->area!=canvas->original.rect()?uiText("-截图","-crop"):uiText("-编辑","-edit"));
-        const auto format=editingPin?editingPin->saveFormat():canvas->desktop?QStringLiteral("png"):sourceFormat;
+        const auto format=(editingPin||canvas->desktop)?captureFormat(prefs):sourceFormat;
         CopyPicker picker(this,folder,f,format,stem);
         if(picker.exec()!=QDialog::Accepted||picker.selectedFiles().isEmpty())return false;
         return saveTo(picker.selectedFiles().first(),picker.outputFormat());
@@ -832,7 +832,7 @@ public:
     }
 };
 inline void DesktopPin::edit(){
-    Editor d(this,originalPath,source,nullptr,prefs,originalFormat);
+    Editor d(this,originalPath,source,nullptr,prefs);
     d.move(screen()->availableGeometry().topLeft()+QPoint(4,4));
     const auto opacity=windowOpacity();
     setWindowOpacity(0);

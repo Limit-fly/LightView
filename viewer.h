@@ -290,6 +290,34 @@ public:
         setWindowOpacity(opacity);syncPreviews();
         syncHover(mapFromGlobal(QCursor::pos()));
     }
+    void setupSaveFormats(Sheet &d){
+        const auto formats=CopyFormat::available({});
+        const auto current=captureFormat(&prefs).toLatin1();
+        QList<Caption> labels;
+        int selected=0;
+        for(const auto &fmt:formats){
+            if(fmt.codec==current)selected=labels.size();
+            labels.append(Caption(fmt.shortName()));
+        }
+        d.addChoices(d.saveFormats,302,selected,labels);
+        for(auto b:d.saveFormats.buttons())onLanguageChanged(b,[b]{
+            b->setAccessibleName(uiText("默认保存图片格式 ","Default image format ")+b->text());
+        });
+        connect(&d.saveFormats,&QButtonGroup::idClicked,&d,[this,&d,formats](int id){
+            const auto old=prefs.value(captureFormatKey);
+            const auto previous=captureFormat(&prefs).toLatin1();
+            prefs.setValue(captureFormatKey,QString::fromLatin1(formats.at(id).codec));prefs.sync();
+            if(prefs.status()==QSettings::NoError)return;
+            if(old.isValid())prefs.setValue(captureFormatKey,old);
+            else prefs.remove(captureFormatKey);
+            for(int i=0;i<formats.size();++i)
+                if(formats[i].codec==previous)d.saveFormats.button(i)->setChecked(true);
+            Sheet error(Error,&d,uiText("无法写入轻览配置，请检查文件权限。","Cannot save settings. Check file permissions."));
+            error.setWindowTitle(uiText("无法设置保存格式","Cannot set save format"));
+            new SettingsDrag(&error);
+            constrain(&error,d.geometry().center()-error.rect().center(),d.screen());error.exec();
+        });
+    }
     void showSaveDirectory(Sheet &d){
         d.folderButton->detail=QDir::toNativeSeparators(saveDirectory(&prefs));
         d.folderButton->setToolTip(d.folderButton->detail);
@@ -433,6 +461,7 @@ public:
         const bool here=isVisible()&&!isMinimized();
         Sheet d(page,here?this:nullptr,msg,closeAction());
         if(page==Settings){
+            setupSaveFormats(d);
             d.loginStartup->setChecked(LoginStartup(prefs.fileName()).enabled());
             connect(d.loginStartup,&QCheckBox::clicked,&d,[this,&d](bool enable){
                 if(LoginStartup(prefs.fileName()).setEnabled(enable))return;

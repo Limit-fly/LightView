@@ -365,11 +365,18 @@ class Sheet:public QDialog {
 public:
     Page page;QString message;
     RememberChoice *remember=nullptr,*startupUpdates=nullptr,*autoDownload=nullptr,*loginStartup=nullptr;
-    QButtonGroup closeOptions,languages;
+    QButtonGroup closeOptions,languages,saveFormats;
+    void addChoices(QButtonGroup &group,int y,int current,const QList<Caption> &names){
+        for(int i=0;i<names.size();++i){
+            const int left=342*i/names.size(),right=342*(i+1)/names.size();
+            auto b=new Button(this,None,names[i],Choice,{38+left,y,right-left-2,40});
+            b->setCheckable(true);group.addButton(b,i);b->setChecked(i==current);
+        }
+    }
     Button *updateButton=nullptr,*formatButton=nullptr,*keyButton=nullptr,*folderButton=nullptr;
     Sheet(Page type,QWidget *parent,QString msg={},CloseAction action=AskOnClose):QDialog(parent,Qt::Dialog|Qt::FramelessWindowHint|Qt::NoDropShadowWindowHint),page(type),message(msg){
         setAttribute(Qt::WA_TranslucentBackground);setWindowIcon(qApp->windowIcon());
-        setFixedSize(416,type==Settings?645:type==About?326:type==Error?254:282);
+        setFixedSize(416,type==Settings?666:type==About?326:type==Error?254:282);
         auto title=QStringList{uiText("关闭轻览","Close LightView"),uiText("设置","Settings"),uiText("关于轻览","About LightView"),uiText("无法打开图片","Cannot open image")}.at(page);
         setWindowTitle(title);
         button(this,Close,Caption("关闭","Close"),Round,{351,29,36,36},[this]{reject();});
@@ -381,24 +388,18 @@ public:
             new SettingsDrag(this);
             updateButton=new Button(this,None,Caption("检查更新","Check for updates"),Soft,{188,29,153,36});
             startupUpdates=new RememberChoice(this,Caption("启动时自动检查更新","Check for updates on startup"));
-            startupUpdates->setGeometry(30,506,348,37);
+            startupUpdates->setGeometry(30,527,348,37);
             autoDownload=new RememberChoice(this,Caption("自动后台下载更新","Download updates in the background"));
-            autoDownload->setGeometry(30,545,348,37);
+            autoDownload->setGeometry(30,566,348,37);
             loginStartup=new RememberChoice(this,Caption("开机自动启动并隐藏到托盘","Start in the tray when I sign in"));
-            loginStartup->setGeometry(30,584,348,37);
+            loginStartup->setGeometry(30,605,348,37);
             onLanguageChanged(this,[this]{setWindowTitle(uiText("设置","Settings"));update();});
-            auto options=[this](QButtonGroup &group,int y,int current,QList<Caption> names){
-                for(int i=0;i<names.size();++i){
-                    auto b=new Button(this,None,names[i],Choice,{38+i*114,y,112,40});
-                    b->setCheckable(true);group.addButton(b,i);b->setChecked(i==current);
-                }
-            };
-            options(closeOptions,114,action,{{"每次询问","Ask every time"},{"隐藏到托盘","Hide to tray"},{"退出软件","Quit"}});
-            options(languages,229,languageMode,{{"跟随系统","System"},{"简体中文","Chinese"},{"英语","English"}});
+            addChoices(closeOptions,114,action,{{"每次询问","Ask every time"},{"隐藏到托盘","Hide to tray"},{"退出软件","Quit"}});
+            addChoices(languages,218,languageMode,{{"跟随系统","System"},{"简体中文","Chinese"},{"英语","English"}});
             connect(&closeOptions,&QButtonGroup::idToggled,this,[this]{update();});
-            keyButton=new Button(this,Snip,Caption("截图快捷键","Capture shortcut"),LinkRow,{34,318,348,55});
-            folderButton=new Button(this,Folder,Caption("默认保存位置","Default save folder"),LinkRow,{34,380,348,55},QDir::toNativeSeparators(saveDirectory()));
-            formatButton=new Button(this,Photo,Caption("默认看图软件","Default image viewer"),LinkRow,{34,442,348,55});
+            keyButton=new Button(this,Snip,Caption("截图快捷键","Capture shortcut"),LinkRow,{34,355,348,55});
+            folderButton=new Button(this,Folder,Caption("默认保存位置","Default save folder"),LinkRow,{34,416,348,55},QDir::toNativeSeparators(saveDirectory()));
+            formatButton=new Button(this,Photo,Caption("默认看图软件","Default image viewer"),LinkRow,{34,477,348,44});
         } else if(page==About){
             new SettingsDrag(this);
             updateButton=new Button(this,None,Caption("检查更新","Check for updates"),Soft,{36,245,169,46});
@@ -422,9 +423,11 @@ public:
             box(p,{34,110,348,48},16,pale);
             const QStringList notes={uiText("每次关闭时，选择退出软件或隐藏到托盘。","Ask whether to quit or hide to the tray."),uiText("轻览在后台运行，单击托盘图标可恢复。","Click the tray icon to restore the viewer."),uiText("关闭主窗口将退出轻览，同时关闭所有贴图。","Quitting LightView also closes all pins.")};
             label(p,{39,164,344,24},notes.value(closeOptions.checkedId()),13,muted);
-            label(p,{39,195,290,26},uiText("界面语言","Language"),14,muted,500);
-            box(p,{34,225,348,48},16,pale);
-            label(p,{39,289,290,26},uiText("截图与文件关联","Capture and file associations"),14,muted,500);
+            label(p,{39,186,290,26},uiText("界面语言","Language"),14,muted,500);
+            box(p,{34,214,348,48},16,pale);
+            label(p,{39,269,185,26},uiText("默认保存图片格式","Default image format"),14,muted,500);
+            label(p,{225,269,151,26},uiText("截图、长截图和贴图","Captures and pins"),12,muted,400,Qt::AlignRight|Qt::AlignVCenter);
+            box(p,{34,298,348,48},16,pale);
         }
         else if(page==Confirm) {
             label(p,{39,83,344,25},uiText("要退出软件，还是隐藏到右下角的系统托盘？","Quit LightView or hide it in the system tray?"),14,ink);
